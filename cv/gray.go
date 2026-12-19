@@ -70,9 +70,11 @@ func Shrink(ctx context.Context, g *Gray, f int) (*Gray, error) {
 		clear(cnt)
 		for y := by * f; y < min(g.H, (by+1)*f); y++ {
 			row := g.Pix[y*g.W : (y+1)*g.W]
-			for x, v := range row {
-				sum[x/f] += uint32(v)
-				cnt[x/f]++
+			for i := range w {
+				for _, v := range row[i*f : min(g.W, (i+1)*f)] {
+					sum[i] += uint32(v)
+				}
+				cnt[i] += uint32(min(g.W, (i+1)*f) - i*f) //nolint:gosec // a block's width
 			}
 		}
 		o := out.Pix[by*w : (by+1)*w]
@@ -100,12 +102,18 @@ func ShrinkRGBA(ctx context.Context, m *image.RGBA, f int) (*image.RGBA, error) 
 		clear(cnt)
 		for y := by * f; y < min(sh, (by+1)*f); y++ {
 			row := m.Pix[y*m.Stride : y*m.Stride+4*sw]
-			for x := range sw {
-				i := x / f
-				sum[3*i] += uint32(row[4*x])
-				sum[3*i+1] += uint32(row[4*x+1])
-				sum[3*i+2] += uint32(row[4*x+2])
-				cnt[i]++
+			for i := range w {
+				var r, g, b uint32
+				block := row[4*i*f : 4*min(sw, (i+1)*f)]
+				for k := 0; k < len(block); k += 4 {
+					r += uint32(block[k])
+					g += uint32(block[k+1])
+					b += uint32(block[k+2])
+				}
+				sum[3*i] += r
+				sum[3*i+1] += g
+				sum[3*i+2] += b
+				cnt[i] += uint32(len(block) / 4) //nolint:gosec // a block's width
 			}
 		}
 		o := out.Pix[by*out.Stride : by*out.Stride+4*w]

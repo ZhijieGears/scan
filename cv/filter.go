@@ -2,16 +2,21 @@ package cv
 
 import (
 	"context"
+	"encoding/binary"
 	"image"
 	"math"
 )
 
 // Median filters each colour channel of m with the median of the square of side 2 r + 1 around each pixel, the
-// image's edge pixels repeated outside it as OpenCV 4.13's medianBlur does (BORDER_REPLICATE), by the running histogram
-// of Huang, Yang and Tang, "A fast two-dimensional median filtering algorithm", IEEE Transactions on Acoustics,
-// Speech, and Signal Processing 27 (1979): the histogram slides along the row, one column in and one out, and the
-// median moves from its last place by the counts of the levels below it.
+// image's edge pixels repeated outside it as OpenCV 5.1's medianBlur does (BORDER_REPLICATE). The 3 by 3 square,
+// the default, takes the median of the column-sorted triples (Paeth, "Median finding on a 3x3 grid", Graphics Gems
+// (1990)); larger ones use the running histogram of Huang, Yang and Tang, "A fast two-dimensional median filtering
+// algorithm", IEEE Transactions on Acoustics, Speech, and Signal Processing 27 (1979): the histogram slides along the
+// row, one column in and one out, and the median moves from its last place by the counts of the levels below it.
 func Median(ctx context.Context, m *image.RGBA, r int) (*image.RGBA, error) {
+	if r == 1 {
+		return median3(ctx, m)
+	}
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	var hist [3][256]uint32
@@ -72,6 +77,101 @@ func Median(ctx context.Context, m *image.RGBA, r int) (*image.RGBA, error) {
 	return out, nil
 }
 
+// median3 sorts each column of three pixels once per row (lo, mid, hi per channel, the edge columns repeated) and
+// takes the median of nine as med3(max of the los, med3 of the mids, min of the his) (Paeth (1990)). It works on
+// eight bytes at once (two pixels), with the byte-wise unsigned comparison of Warren, Hacker's Delight, 2nd ed.
+// (2012), section 2-18.
+func median3(ctx context.Context, m *image.RGBA) (*image.RGBA, error) {
+	w, h := m.Rect.Dx(), m.Rect.Dy()
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	n := 4 * w
+	lo := make([]uint8, n+16)
+	mid := make([]uint8, n+16)
+	hi := make([]uint8, n+16)
+	row := func(y int) []uint8 { return m.Pix[min(h-1, max(0, y))*m.Stride:][:n] }
+	for y := range h {
+		if err := check(ctx, y); err != nil {
+			return nil, err
+		}
+		a, b, c := row(y-1), row(y), row(y+1)
+		i := 0
+		for ; i+8 <= n; i += 8 {
+			p, q, r := sort8(word(a, i), word(b, i), word(c, i))
+			put(lo, 4+i, p)
+			put(mid, 4+i, q)
+			put(hi, 4+i, r)
+		}
+		for ; i < n; i++ {
+			p, q, r := a[i], b[i], c[i]
+			lo[4+i], hi[4+i], mid[4+i] = min(p, q, r), max(p, q, r), max(min(p, q), min(max(p, q), r))
+		}
+		copy(lo[:4], lo[4:8])
+		copy(mid[:4], mid[4:8])
+		copy(hi[:4], hi[4:8])
+		copy(lo[n+4:n+8], lo[n:n+4])
+		copy(mid[n+4:n+8], mid[n:n+4])
+		copy(hi[n+4:n+8], hi[n:n+4])
+		o := out.Pix[y*out.Stride:][:n]
+		const alpha = 0xFF000000FF000000
+		i = 0
+		for ; i+8 <= n; i += 8 {
+			l := max8(max8(word(lo, i), word(lo, i+4)), word(lo, i+8))
+			md := mid8(word(mid, i), word(mid, i+4), word(mid, i+8))
+			hh := min8(min8(word(hi, i), word(hi, i+4)), word(hi, i+8))
+			put(o, i, mid8(l, md, hh)|alpha)
+		}
+		for ; i < n; i++ {
+			l := max(lo[i], lo[i+4], lo[i+8])
+			md := max(min(mid[i], mid[i+4]), min(max(mid[i], mid[i+4]), mid[i+8]))
+			hh := min(hi[i], hi[i+4], hi[i+8])
+			o[i] = max(min(l, md), min(max(l, md), hh))
+			if i%4 == 3 {
+				o[i] = 0xFF
+			}
+		}
+	}
+	return out, nil
+}
+
+func word(b []uint8, i int) uint64 { return binary.LittleEndian.Uint64(b[i:]) }
+
+func put(b []uint8, i int, v uint64) { binary.LittleEndian.PutUint64(b[i:], v) }
+
+// ge8 has 0xFF in each byte where a's byte is at least b's, unsigned (Warren (2012), section 2-18).
+func ge8(a, b uint64) uint64 {
+	const high = 0x8080808080808080
+	d := (a | high) - (b &^ high)
+	t := ((a &^ b) | (^(a ^ b) & d)) & high
+	return (t >> 7) * 0xFF
+}
+
+func max8(a, b uint64) uint64 {
+	m := ge8(a, b)
+	return a&m | b&^m
+}
+
+func min8(a, b uint64) uint64 {
+	m := ge8(a, b)
+	return b&m | a&^m
+}
+
+func minmax8(a, b uint64) (uint64, uint64) {
+	m := ge8(a, b)
+	return b&m | a&^m, a&m | b&^m
+}
+
+func sort8(a, b, c uint64) (uint64, uint64, uint64) {
+	a, b = minmax8(a, b)
+	b, c = minmax8(b, c)
+	a, b = minmax8(a, b)
+	return a, b, c
+}
+
+func mid8(a, b, c uint64) uint64 {
+	l, h := minmax8(a, b)
+	return max8(l, min8(h, c))
+}
+
 // ycc converts between RGB and the full-range YCbCr of JFIF (ITU-T T.871 (2011), section 7), the luma being
 // ITU-R BT.601's.
 func ycc(r, g, b float64) (float64, float64, float64) {
@@ -83,24 +183,30 @@ func rgbOf(y, cb, cr float64) (uint8, uint8, uint8) {
 	return clamp8(y + 1.402*(cr-128)), clamp8(y - 0.344136*(cb-128) - 0.714136*(cr-128)), clamp8(y + 1.772*(cb-128))
 }
 
-func mapLuma(ctx context.Context, dst, m *image.RGBA, lut func(x, y int, v uint8) float64) (*image.RGBA, error) {
+func mapLuma(ctx context.Context, dst, m *image.RGBA, rowMap func(y int, luma, out []uint8)) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	out := orNew(dst, w, h)
+	lum := make([]uint8, w)
+	mapped := make([]uint8, w)
 	for y := range h {
 		if err := check(ctx, y); err != nil {
 			return nil, err
 		}
 		row := m.Pix[y*m.Stride : y*m.Stride+4*w]
+		for x := range w {
+			lum[x] = luma(row[4*x], row[4*x+1], row[4*x+2])
+		}
+		rowMap(y, lum, mapped)
 		o := out.Pix[y*out.Stride : y*out.Stride+4*w]
 		for x := range w {
 			p := row[4*x : 4*x+3 : 4*x+3]
 			if p[0] == p[1] && p[1] == p[2] {
-				v := clamp8(lut(x, y, p[0]))
+				v := mapped[x]
 				o[4*x], o[4*x+1], o[4*x+2], o[4*x+3] = v, v, v, 0xFF
 				continue
 			}
-			yy, cb, cr := ycc(float64(p[0]), float64(p[1]), float64(p[2]))
-			o[4*x], o[4*x+1], o[4*x+2] = rgbOf(lut(x, y, clamp8(yy)), cb, cr)
+			_, cb, cr := ycc(float64(p[0]), float64(p[1]), float64(p[2]))
+			o[4*x], o[4*x+1], o[4*x+2] = rgbOf(float64(mapped[x]), cb, cr)
 			o[4*x+3] = 0xFF
 		}
 	}
@@ -122,7 +228,15 @@ func Stretch(ctx context.Context, dst, m *image.RGBA, low, high float64) (*image
 		copy(dst.Pix, m.Pix)
 		return dst, nil
 	}
-	return mapLuma(ctx, dst, m, func(_, _ int, v uint8) float64 { return (float64(v) - lo) * 255 / (hi - lo) })
+	var lut [256]uint8
+	for v := range lut {
+		lut[v] = clamp8((float64(v) - lo) * 255 / (hi - lo))
+	}
+	return mapLuma(ctx, dst, m, func(_ int, luma, out []uint8) {
+		for x, v := range luma {
+			out[x] = lut[v]
+		}
+	})
 }
 
 func orNew(dst *image.RGBA, w, h int) *image.RGBA {
@@ -187,58 +301,73 @@ func CLAHE(ctx context.Context, dst, m *image.RGBA, tiles int, clip float64) (*i
 		}
 	}
 	tw, th := float64(w)/float64(tx), float64(h)/float64(ty)
-	return mapLuma(ctx, dst, m, func(x, y int, v uint8) float64 {
-		fx := (float64(x)+0.5)/tw - 0.5
-		fy := (float64(y)+0.5)/th - 0.5
-		i0, j0 := int(math.Floor(fx)), int(math.Floor(fy))
-		ax, ay := fx-float64(i0), fy-float64(j0)
-		i1, j1 := min(tx-1, i0+1), min(ty-1, j0+1)
-		i0, j0 = max(0, i0), max(0, j0)
-		a, b := luts[j0*tx+i0][v], luts[j0*tx+i1][v]
-		c, d := luts[j1*tx+i0][v], luts[j1*tx+i1][v]
-		return (1-ay)*((1-ax)*a+ax*b) + ay*((1-ax)*c+ax*d)
+	ci0, ci1, cax := make([]int, w), make([]int, w), make([]float64, w)
+	for x := range w {
+		f := (float64(x)+0.5)/tw - 0.5
+		i0 := int(math.Floor(f))
+		ci0[x], ci1[x], cax[x] = max(0, i0), min(tx-1, i0+1), f-float64(i0)
+	}
+	return mapLuma(ctx, dst, m, func(y int, luma, out []uint8) {
+		f := (float64(y)+0.5)/th - 0.5
+		j0 := int(math.Floor(f))
+		ay := f - float64(j0)
+		top, bottom := luts[max(0, j0)*tx:], luts[min(ty-1, j0+1)*tx:]
+		for x, v := range luma {
+			i0, i1, ax := ci0[x], ci1[x], cax[x]
+			out[x] = clamp8((1-ay)*((1-ax)*top[i0][v]+ax*top[i1][v]) + ay*((1-ax)*bottom[i0][v]+ax*bottom[i1][v]))
+		}
 	})
 }
 
 // slide replaces each value of a line of n values (at stride s from off) by the max or min over the 2 r + 1
-// values around it inside the line, with the monotonic queue of Lemire, "Streaming maximum-minimum filter using
-// no more than three comparisons per element" (2006).
-func slide(p []uint8, off, n, s, r int, isMax bool, buf []uint8, q []int) {
-	better := func(a, b uint8) bool {
+// values around it inside the line, by van Herk, "A fast algorithm for local minimum and maximum filters on
+// rectangular and octagonal kernels", Pattern Recognition Letters 13 (1992), and Gil and Werman (1993): the line,
+// padded by r neutral values at each end, is cut into blocks of 2 r + 1; the window at i is the suffix of one block
+// and the prefix of the next, so each value costs three comparisons. g and h hold n + 2 r values.
+func slide(p []uint8, off, n, s, r int, isMax bool, g, h []uint8) {
+	k := 2*r + 1
+	pick := func(a, b uint8) uint8 {
 		if isMax {
-			return a >= b
+			return max(a, b)
 		}
-		return a <= b
+		return min(a, b)
+	}
+	var neutral uint8
+	if !isMax {
+		neutral = 255
+	}
+	m := n + 2*r
+	val := func(i int) uint8 {
+		if i < r || i >= r+n {
+			return neutral
+		}
+		return p[off+(i-r)*s]
+	}
+	for b := 0; b < m; b += k {
+		e := min(m, b+k)
+		g[b] = val(b)
+		for i := b + 1; i < e; i++ {
+			g[i] = pick(g[i-1], val(i))
+		}
+		h[e-1] = val(e - 1)
+		for i := e - 2; i >= b; i-- {
+			h[i] = pick(h[i+1], val(i))
+		}
 	}
 	for i := range n {
-		buf[i] = p[off+i*s]
-	}
-	head, tail := 0, 0
-	next := 0
-	for i := range n {
-		for ; next < n && next <= i+r; next++ {
-			for tail > head && better(buf[next], buf[q[tail-1]]) {
-				tail--
-			}
-			q[tail] = next
-			tail++
-		}
-		for q[head] < i-r {
-			head++
-		}
-		p[off+i*s] = buf[q[head]]
+		p[off+i*s] = pick(h[i], g[i+2*r])
 	}
 }
 
 func MinMax(g *Gray, r int, isMax bool) {
-	n := max(g.W, g.H)
-	buf := make([]uint8, n)
-	q := make([]int, n)
+	n := max(g.W, g.H) + 2*r
+	pre := make([]uint8, n)
+	suf := make([]uint8, n)
 	for y := range g.H {
-		slide(g.Pix, y*g.W, g.W, 1, r, isMax, buf, q)
+		slide(g.Pix, y*g.W, g.W, 1, r, isMax, pre, suf)
 	}
 	for x := range g.W {
-		slide(g.Pix, x, g.H, g.W, r, isMax, buf, q)
+		slide(g.Pix, x, g.H, g.W, r, isMax, pre, suf)
 	}
 }
 
@@ -266,7 +395,7 @@ func BoxBlur(g *Gray, r int) {
 // Background normalises m by its paper, channel by channel, as Leptonica 1.85.0's pixBackgroundNorm does
 // (https://github.com/DanBloomberg/leptonica/blob/1.85.0/src/adaptmap.c): the paper is estimated on m scaled down
 // by f, by a closing of side win/f (a max then a min filter) that removes ink narrower than win, smoothed by a box of
-// the same side; each pixel is divided by the estimate at its place, read bilinearly, and scaled to 255.
+// the same side; each pixel is multiplied by 255 over the estimate, that gain read bilinearly at its place.
 func Background(ctx context.Context, dst, m *image.RGBA, win int) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	f := min(8, max(1, win/15))
@@ -292,8 +421,16 @@ func Background(ctx context.Context, dst, m *image.RGBA, win int) (*image.RGBA, 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// The gain 255 / background on the small grid, interpolated bilinearly (./README.md, 算法: 去阴影).
 	out := orNew(dst, w, h)
 	ff := float64(f)
+	cx0, cx1, cax := make([]int, w), make([]int, w), make([]uint64, w)
+	for x := range w {
+		sx := (float64(x)+0.5)/ff - 0.5
+		x0 := int(math.Floor(sx))
+		cx0[x], cx1[x], cax[x] = max(0, min(sw-1, x0)), min(sw-1, x0+1), uint64((sx-float64(x0))*256+0.5)
+	}
+	gain := make([]uint64, 3*sw)
 	for y := range h {
 		if err := check(ctx, y); err != nil {
 			return nil, err
@@ -303,19 +440,20 @@ func Background(ctx context.Context, dst, m *image.RGBA, win int) (*image.RGBA, 
 		ay := sy - float64(y0)
 		y1 := min(sh-1, y0+1)
 		y0 = max(0, min(sh-1, y0))
+		for c := range 3 {
+			e := est[c].Pix
+			for x := range sw {
+				b := (1-ay)*float64(e[y0*sw+x]) + ay*float64(e[y1*sw+x])
+				gain[c*sw+x] = uint64(255 * 65536 / math.Max(b, 1))
+			}
+		}
 		row := m.Pix[y*m.Stride : y*m.Stride+4*w]
 		o := out.Pix[y*out.Stride : y*out.Stride+4*w]
 		for x := range w {
-			sx := (float64(x)+0.5)/ff - 0.5
-			x0 := int(math.Floor(sx))
-			ax := sx - float64(x0)
-			x1 := min(sw-1, x0+1)
-			x0 = max(0, min(sw-1, x0))
+			x0, x1, ax := cx0[x], cx1[x], cax[x]
 			for c := range 3 {
-				e := est[c].Pix
-				b := (1-ay)*((1-ax)*float64(e[y0*sw+x0])+ax*float64(e[y0*sw+x1])) +
-					ay*((1-ax)*float64(e[y1*sw+x0])+ax*float64(e[y1*sw+x1]))
-				o[4*x+c] = clamp8(float64(row[4*x+c]) * 255 / math.Max(b, 1))
+				g := (gain[c*sw+x0]*(256-ax) + gain[c*sw+x1]*ax) >> 8
+				o[4*x+c] = uint8(min(255, (uint64(row[4*x+c])*g+1<<15)>>16)) //nolint:gosec // at most 255
 			}
 			o[4*x+3] = 0xFF
 		}

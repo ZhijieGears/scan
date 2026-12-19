@@ -135,49 +135,52 @@ func perspectiveRatio(q Quad, u0, v0 float64) (float64, bool) {
 	return r, true
 }
 
-// sampler reads bilinearly at continuous coordinates (./README.md, 算法: 坐标与角度).
-type sampler struct {
-	m    *image.RGBA
-	w, h int
-	fill [4]uint8
-}
-
-func (s *sampler) at(x, y float64, out []uint8) {
-	x -= 0.5
-	y -= 0.5
-	if x < -1 || y < -1 || x > float64(s.w) || y > float64(s.h) || math.IsNaN(x) || math.IsNaN(y) {
-		copy(out, s.fill[:])
-		return
-	}
-	x0, y0 := int(math.Floor(x)), int(math.Floor(y))
-	fx, fy := x-float64(x0), y-float64(y0)
-	var px [4][4]uint8
-	for k, d := range [4][2]int{{0, 0}, {1, 0}, {0, 1}, {1, 1}} {
-		xi, yi := x0+d[0], y0+d[1]
-		if xi < 0 || yi < 0 || xi >= s.w || yi >= s.h {
-			px[k] = s.fill
-			continue
-		}
-		o := yi*s.m.Stride + 4*xi
-		copy(px[k][:], s.m.Pix[o:o+4])
-	}
-	w00, w10, w01, w11 := (1-fx)*(1-fy), fx*(1-fy), (1-fx)*fy, fx*fy
-	for c := range 4 {
-		out[c] = clamp8(w00*float64(px[0][c]) + w10*float64(px[1][c]) + w01*float64(px[2][c]) + w11*float64(px[3][c]))
-	}
-}
-
-func Warp(ctx context.Context, m *image.RGBA, w, h int, fill [3]uint8, back func(u, v float64) (float64, float64)) (*image.RGBA, error) {
+// Warp writes the w by h image whose pixel centre (u, v) shows m at H(u, v), read bilinearly at continuous
+// coordinates (./README.md, 算法: 坐标与角度), fill outside m. Along a row the numerators and the denominator of H grow
+// by constant steps, and the weights are 8-bit fixed point, as OpenCV 5.1's remap does with its INTER_BITS.
+func Warp(ctx context.Context, m *image.RGBA, w, h int, fill [3]uint8, H Homography) (*image.RGBA, error) {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
-	s := sampler{m: m, w: m.Rect.Dx(), h: m.Rect.Dy(), fill: [4]uint8{fill[0], fill[1], fill[2], 0xFF}}
+	sw, sh := m.Rect.Dx(), m.Rect.Dy()
+	f := [4]uint32{uint32(fill[0]), uint32(fill[1]), uint32(fill[2]), 0xFF}
+	px := func(x, y int) [4]uint32 {
+		if x < 0 || y < 0 || x >= sw || y >= sh {
+			return f
+		}
+		p := m.Pix[y*m.Stride+4*x:]
+		return [4]uint32{uint32(p[0]), uint32(p[1]), uint32(p[2]), 0xFF}
+	}
 	for v := range h {
 		if err := check(ctx, v); err != nil {
 			return nil, err
 		}
-		row := out.Pix[v*out.Stride : v*out.Stride+4*w]
+		vy := float64(v) + 0.5
+		X, Y, W := H[0]*0.5+H[1]*vy+H[2], H[3]*0.5+H[4]*vy+H[5], H[6]*0.5+H[7]*vy+1
+		row := out.Pix[v*out.Stride:][:4*w]
 		for u := range w {
-			x, y := back(float64(u)+0.5, float64(v)+0.5)
-			s.at(x, y, row[4*u:4*u+4])
+			r := 1 / W
+			x, y := X*r-0.5, Y*r-0.5
+			X, Y, W = X+H[0], Y+H[3], W+H[6]
+			o := row[4*u : 4*u+4 : 4*u+4]
+			if !(x > -1 && y > -1 && x < float64(sw) && y < float64(sh)) {
+				o[0], o[1], o[2], o[3] = fill[0], fill[1], fill[2], 0xFF
+				continue
+			}
+			x0, y0 := int(x+1)-1, int(y+1)-1
+			fx, fy := uint32((x-float64(x0))*256+0.5), uint32((y-float64(y0))*256+0.5)
+			w00, w10, w01, w11 := (256-fx)*(256-fy), fx*(256-fy), (256-fx)*fy, fx*fy
+			if x0 >= 0 && y0 >= 0 && x0+1 < sw && y0+1 < sh {
+				a := m.Pix[y0*m.Stride+4*x0:]
+				b := m.Pix[(y0+1)*m.Stride+4*x0:]
+				for c := range 3 {
+					o[c] = uint8((w00*uint32(a[c]) + w10*uint32(a[4+c]) + w01*uint32(b[c]) + w11*uint32(b[4+c]) + 1<<15) >> 16) //nolint:gosec // weights sum to 65536
+				}
+				o[3] = 0xFF
+				continue
+			}
+			p00, p10, p01, p11 := px(x0, y0), px(x0+1, y0), px(x0, y0+1), px(x0+1, y0+1)
+			for c := range 4 {
+				o[c] = uint8((w00*p00[c] + w10*p10[c] + w01*p01[c] + w11*p11[c] + 1<<15) >> 16) //nolint:gosec // weights sum to 65536
+			}
 		}
 	}
 	return out, nil
@@ -189,7 +192,7 @@ func Rectify(ctx context.Context, m *image.RGBA, q Quad, w, h int, fill [3]uint8
 	if err != nil {
 		return nil, err
 	}
-	return Warp(ctx, m, w, h, fill, H.Map)
+	return Warp(ctx, m, w, h, fill, H)
 }
 
 // Rotate turns m counter-clockwise on the screen about its centre, on a canvas that keeps every corner
@@ -201,10 +204,7 @@ func Rotate(ctx context.Context, m *image.RGBA, angle float64, fill [3]uint8) (*
 	bh := math.Abs(w*s) + math.Abs(h*c)
 	ow, oh := max(1, int(math.Ceil(bw-1e-6))), max(1, int(math.Ceil(bh-1e-6)))
 	cx, cy, ox, oy := w/2, h/2, float64(ow)/2, float64(oh)/2
-	return Warp(ctx, m, ow, oh, fill, func(u, v float64) (float64, float64) {
-		dx, dy := u-ox, v-oy
-		return cx + dx*c - dy*s, cy + dx*s + dy*c
-	})
+	return Warp(ctx, m, ow, oh, fill, Homography{c, -s, cx - ox*c + oy*s, s, c, cy - ox*s - oy*c, 0, 0})
 }
 
 func QuarterTurn(m *image.RGBA, quarters int) *image.RGBA {

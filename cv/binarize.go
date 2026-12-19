@@ -41,71 +41,87 @@ func Threshold(g *Gray, t int) *Gray {
 	return out
 }
 
-// windowStats calls row for every row y with the mean and standard deviation of the window of side win (odd)
-// centred on each pixel of the row, over the pixels of the window inside the image. It keeps running sums of the
-// window's columns, so it needs memory for one row, not an integral image of the page (Shafait, Keysers and
-// Breuel (2008) use integral images; the sums are the same).
-func windowStats(ctx context.Context, g *Gray, win int, row func(y int, mean, std []float64)) error {
+// windowStats calls row for every row y with the mean and the variance of the window of side win (odd) centred on
+// each pixel of the row, over the pixels of the window inside the image. It keeps running sums of the window's
+// columns, so it needs memory for one row, not an integral image of the page (Shafait, Keysers and Breuel (2008) use
+// integral images; the sums are the same). The thresholds compare squares, so no pixel takes a square root.
+func windowStats(ctx context.Context, g *Gray, win int, row func(y int, mean, variance []float64)) error {
 	r := win / 2
 	w, h := g.W, g.H
-	col := make([]uint64, w)
-	colSq := make([]uint64, w)
+	// A column of at most 4001 bytes sums to under 2^32, and so do its squares (contract/openapi.yaml, BinarizeStep).
+	col := make([]uint32, w)
+	colSq := make([]uint32, w)
 	mean := make([]float64, w)
-	std := make([]float64, w)
-	add := func(y int, sign int64) {
-		p := g.Pix[y*w : (y+1)*w]
-		for x, v := range p {
-			col[x] = uint64(int64(col[x]) + sign*int64(v))              //nolint:gosec // sums of bytes stay positive
-			colSq[x] = uint64(int64(colSq[x]) + sign*int64(v)*int64(v)) //nolint:gosec // sums of squares stay positive
+	variance := make([]float64, w)
+	inv := make([]float64, w)
+	for x := range w {
+		inv[x] = 1 / float64(min(w-1, x+r)-max(0, x-r)+1)
+	}
+	add := func(y int) {
+		for x, v := range g.Pix[y*w : (y+1)*w] {
+			col[x] += uint32(v)
+			colSq[x] += uint32(v) * uint32(v)
+		}
+	}
+	sub := func(y int) {
+		for x, v := range g.Pix[y*w : (y+1)*w] {
+			col[x] -= uint32(v)
+			colSq[x] -= uint32(v) * uint32(v)
 		}
 	}
 	for y := range min(r, h) {
-		add(y, 1)
+		add(y)
 	}
 	for y := range h {
 		if err := check(ctx, y); err != nil {
 			return err
 		}
 		if y+r < h {
-			add(y+r, 1)
+			add(y + r)
 		}
 		if y-r-1 >= 0 {
-			add(y-r-1, -1)
+			sub(y - r - 1)
 		}
-		rows := float64(min(h-1, y+r) - max(0, y-r) + 1)
+		perRow := 1 / float64(min(h-1, y+r)-max(0, y-r)+1)
 		var s, sq uint64
 		for x := range min(r, w) {
-			s += col[x]
-			sq += colSq[x]
+			s += uint64(col[x])
+			sq += uint64(colSq[x])
 		}
 		for x := range w {
 			if x+r < w {
-				s += col[x+r]
-				sq += colSq[x+r]
+				s += uint64(col[x+r])
+				sq += uint64(colSq[x+r])
 			}
 			if x-r-1 >= 0 {
-				s -= col[x-r-1]
-				sq -= colSq[x-r-1]
+				s -= uint64(col[x-r-1])
+				sq -= uint64(colSq[x-r-1])
 			}
-			n := rows * float64(min(w-1, x+r)-max(0, x-r)+1)
-			m := float64(s) / n
+			k := inv[x] * perRow
+			m := float64(s) * k
 			mean[x] = m
-			std[x] = math.Sqrt(math.Max(0, float64(sq)/n-m*m))
+			variance[x] = math.Max(0, float64(sq)*k-m*m)
 		}
-		row(y, mean, std)
+		row(y, mean, variance)
 	}
 	return nil
+}
+
+func above(v, a, b, variance float64) bool {
+	d := v - a
+	return d > 0 && d*d > b*b*variance
 }
 
 // Sauvola binarises with the threshold m (1 + k (s / 128 − 1)) of Sauvola and Pietikäinen, "Adaptive document
 // image binarization", Pattern Recognition 33 (2000), equation (5) with R = 128.
 func Sauvola(ctx context.Context, g *Gray, win int, k float64) (*Gray, error) {
 	out := NewGray(g.W, g.H)
-	err := windowStats(ctx, g, win, func(y int, mean, std []float64) {
+	err := windowStats(ctx, g, win, func(y int, mean, variance []float64) {
 		p := g.Pix[y*g.W : (y+1)*g.W]
 		o := out.Pix[y*g.W : (y+1)*g.W]
 		for x, v := range p {
-			if float64(v) > mean[x]*(1+k*(std[x]/128-1)) {
+			m := mean[x]
+			if above(float64(v), m*(1-k), m*k/128, variance[x]) {
 				o[x] = 255
 			}
 		}
@@ -124,26 +140,27 @@ func Wolf(ctx context.Context, g *Gray, win int, k float64) (*Gray, error) {
 	for _, v := range g.Pix {
 		darkest = min(darkest, int(v))
 	}
-	R := 0.0
-	err := windowStats(ctx, g, win, func(_ int, _, std []float64) {
-		for _, s := range std {
-			R = math.Max(R, s)
+	largest := 0.0
+	err := windowStats(ctx, g, win, func(_ int, _, variance []float64) {
+		for _, v := range variance {
+			largest = math.Max(largest, v)
 		}
 	})
 	if err != nil {
 		return nil, err
 	}
+	R := math.Sqrt(largest)
 	if R == 0 {
 		R = 1
 	}
 	M := float64(darkest)
 	out := NewGray(g.W, g.H)
-	err = windowStats(ctx, g, win, func(y int, mean, std []float64) {
+	err = windowStats(ctx, g, win, func(y int, mean, variance []float64) {
 		p := g.Pix[y*g.W : (y+1)*g.W]
 		o := out.Pix[y*g.W : (y+1)*g.W]
 		for x, v := range p {
 			m := mean[x]
-			if float64(v) > (1-k)*m+k*M+k*(std[x]/R)*(m-M) {
+			if above(float64(v), (1-k)*m+k*M, k*(m-M)/R, variance[x]) {
 				o[x] = 255
 			}
 		}

@@ -25,12 +25,17 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 	if err != nil {
 		return Skew{}, err
 	}
-	var xs, ys []float32
+	// Ink points relative to the centre; every fourth of them for the 1° sweep (./README.md, 算法: 纠偏).
+	var xs, ys, sxs, sys []float32
+	cx, cy := float32(g.W)/2, float32(g.H)/2
 	for y := range ink.H {
 		for x, v := range ink.Pix[y*ink.W : (y+1)*ink.W] {
 			if v == 0 {
-				xs = append(xs, float32(x)+0.5)
-				ys = append(ys, float32(y)+0.5)
+				px, py := float32(x)+0.5-cx, float32(y)+0.5-cy
+				if len(xs)%4 == 0 {
+					sxs, sys = append(sxs, px), append(sys, py)
+				}
+				xs, ys = append(xs, px), append(ys, py)
 			}
 		}
 	}
@@ -39,7 +44,7 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 	}
 	diag := math.Hypot(float64(g.W), float64(g.H))
 	bins := make([]float64, int(diag)+4)
-	score := func(deg float64, vertical bool) float64 {
+	score := func(xs, ys []float32, deg float64, vertical bool) float64 {
 		t := deg * math.Pi / 180
 		s, c := float32(math.Sin(t)), float32(math.Cos(t))
 		a, b := s, c
@@ -47,11 +52,10 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 			a, b = c, -s
 		}
 		off := float32(diag/2 + 1)
-		cx, cy := float32(g.W)/2, float32(g.H)/2
 		clear(bins)
 		for i := range xs {
 			// Shared bins and a smoothed profile (./README.md, 算法: 纠偏).
-			v := a*(xs[i]-cx) + b*(ys[i]-cy) + off
+			v := a*xs[i] + b*ys[i] + off
 			j := int(v)
 			f := float64(v - float32(j))
 			bins[j] += 1 - f
@@ -79,7 +83,7 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 			if err := ctx.Err(); err != nil {
 				return sweep{}, err
 			}
-			v := score(d, vertical)
+			v := score(sxs, sys, d, vertical)
 			best.mean += v
 			n++
 			if v > best.peak {
@@ -110,7 +114,7 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 			return Skew{}, err
 		}
 		angles = append(angles, a)
-		scores = append(scores, score(a, vertical))
+		scores = append(scores, score(xs, ys, a, vertical))
 	}
 	// Lines of n pixels move no ink across a bin until the angle reaches about atan(2 / n), so the profile has a
 	// plateau at its top rather than a peak; the angle is the middle of the contiguous run within 1 % of the

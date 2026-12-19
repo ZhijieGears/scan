@@ -37,27 +37,40 @@ func BlurEffect(g *Gray) float64 {
 		img[i] = float64(v) / 255
 	}
 	const size = 11
+	filt := make([]float64, w*h)
+	line := make([]float64, max(w, h)+size)
+	average := func(off, n, s int) {
+		for i := range n + size - 1 {
+			line[i] = img[off+reflect(i-size/2, n)*s]
+		}
+		sum := 0.0
+		for i := range size - 1 {
+			sum += line[i]
+		}
+		for i := range n {
+			sum += line[i+size-1]
+			filt[off+i*s] = sum / size
+			sum -= line[i]
+		}
+	}
 	worst := 0.0
 	for axis := range 2 {
-		filt := make([]float64, w*h)
-		for y := range h {
+		if axis == 0 {
 			for x := range w {
-				s := 0.0
-				for d := -size / 2; d <= size/2; d++ {
-					if axis == 0 {
-						s += img[reflect(y+d, h)*w+x]
-					} else {
-						s += img[y*w+reflect(x+d, w)]
-					}
-				}
-				filt[y*w+x] = s / size
+				average(x, h, w)
+			}
+		} else {
+			for y := range h {
+				average(y*w, w, 1)
 			}
 		}
 		var m1, m2 float64
+		// The summed region keeps two pixels from every edge but the far one by one, so the Sobel neighbours are
+		// all inside the image (scikit-image 0.26 blur_effect's slices).
 		for y := 2; y < h-1; y++ {
 			for x := 2; x < w-1; x++ {
-				a := math.Abs(sobel(img, w, h, x, y, axis))
-				b := math.Abs(sobel(filt, w, h, x, y, axis))
+				a := math.Abs(sobelAt(img, w, x, y, axis))
+				b := math.Abs(sobelAt(filt, w, x, y, axis))
 				m1 += a
 				m2 += math.Max(0, a-b)
 			}
@@ -69,13 +82,13 @@ func BlurEffect(g *Gray) float64 {
 	return worst
 }
 
-// sobel is scikit-image 0.26 filters.sobel along one axis (0: rows, 1: columns), reflecting at the edges.
-func sobel(p []float64, w, h, x, y, axis int) float64 {
-	at := func(xx, yy int) float64 { return p[reflect(yy, h)*w+reflect(xx, w)] }
+// sobelAt is scikit-image 0.26 filters.sobel along one axis (0: rows, 1: columns) at an inner pixel.
+func sobelAt(p []float64, w, x, y, axis int) float64 {
+	i := y*w + x
 	if axis == 0 {
-		return (at(x-1, y+1) + 2*at(x, y+1) + at(x+1, y+1)) - (at(x-1, y-1) + 2*at(x, y-1) + at(x+1, y-1))
+		return (p[i+w-1] + 2*p[i+w] + p[i+w+1]) - (p[i-w-1] + 2*p[i-w] + p[i-w+1])
 	}
-	return (at(x+1, y-1) + 2*at(x+1, y) + at(x+1, y+1)) - (at(x-1, y-1) + 2*at(x-1, y) + at(x-1, y+1))
+	return (p[i-w+1] + 2*p[i+1] + p[i+w+1]) - (p[i-w-1] + 2*p[i-1] + p[i+w-1])
 }
 
 // LaplacianVariance is the variance of the 4-neighbour Laplacian over the inner pixels (Pech-Pacheco, Cristóbal,
