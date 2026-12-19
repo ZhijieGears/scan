@@ -68,7 +68,7 @@
 - `bench/adapt/<候选>`：每个候选的 `Prepare`（解码、建选项，在计时之外）与 `Run`（计时）。
 - `bench/compare/parts.go`：每个部分的候选与 `Check`（像素与角度比不了逐字节，按用例的容差判）。
 - `bench/footprint/<程序>`：一行 `measure.Run`，量常驻内存；没通过适配的候选没有程序、不计时，只跑正确性测试。
-- 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）。
+- 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）；Leptonica 1.87.0 由 `bench/native/leptonica/build.sh` 按钉住的 sha256 下载、静态编译，连同 C 计时程序 `scan_lept.c`，放在 `~/.cache/scan-bench-leptonica`，所以跑 bench 要 C 编译器。
 
 ## 版本
 

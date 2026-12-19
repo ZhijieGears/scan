@@ -418,6 +418,36 @@ PARTS = {
 }
 
 
+def leptonica(part):
+    """Leptonica 1.87.0 runs as a C program (native/leptonica): the inputs go to it as PNM files, the results come
+    back as lines and files, and its own value and mem lines are passed on."""
+    import subprocess
+    import tempfile
+
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "scan-bench-leptonica")
+    here = os.path.dirname(os.path.abspath(__file__))
+    subprocess.run([os.path.join(here, "leptonica", "build.sh"), cache], check=True, stdout=sys.stderr)
+    mode = {"纠偏": "deskew", "去阴影": "shadow"}[part]
+    cs = part_cases(part)
+    with tempfile.TemporaryDirectory() as d:
+        files = []
+        for n, c in enumerate(cs):
+            path = os.path.join(d, f"in{n}.pnm")
+            Image.fromarray(gray(c) if mode == "deskew" else c["pixels"]).save(path, "PPM")
+            files.append(path)
+        out = subprocess.run([os.path.join(cache, "scan_lept"), mode, d, *files], check=True, capture_output=True, text=True, env=os.environ).stdout
+        passed = 0
+        for n, c in enumerate(cs):
+            if mode == "deskew":
+                line = next(x for x in out.splitlines() if x.startswith(f"result {n} "))
+                _, _, status, angle, _ = line.split()
+                passed += bool(ok_skew(float("nan") if status != "ok" else float(angle), c))
+            else:
+                passed += bool(image_ok(np.array(Image.open(os.path.join(d, f"{n}.pnm")).convert("RGB")), c, 4))
+    print(f"cases {passed}/{len(cs)}")
+    print("\n".join(x for x in out.splitlines() if x.startswith(("value ", "mem "))))
+
+
 def bench(candidate, part):
     prepare, ok, cands = PARTS[part]
     run = cands[candidate]
@@ -460,6 +490,9 @@ def main():
         return
     if len(sys.argv) != 3:
         sys.exit("usage: scan_parts.py export <dir> | <candidate> <part>")
+    if sys.argv[1] == "Leptonica":
+        leptonica(sys.argv[2])
+        return
     bench(sys.argv[1], sys.argv[2])
 
 
