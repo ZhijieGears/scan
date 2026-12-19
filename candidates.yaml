@@ -1,0 +1,6 @@
+# The record of launchpad gears/README.md section 2.3, in the fields of devkit's README (candidates.yaml).
+lang: go
+functions:
+  "扫描件处理：纠偏、透视矫正、去噪、增强、二值化、去阴影": []
+  "拍照文档的边缘检测与裁切": []
+  "文档图像质量判定：模糊、反光、遮挡、不完整": []
