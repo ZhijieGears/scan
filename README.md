@@ -1,16 +1,11 @@
 # scan
 
-- 契约：[`contract/openapi.yaml`](contract/openapi.yaml)；清单：[`gear.yaml`](gear.yaml)。改了契约后跑 `go generate ./gen/...`，再 `go mod tidy`：骨架没有操作，`gen/` 不引用 `github.com/go-faster/errors` 与 `github.com/go-faster/jx`，它们在 `go.mod` 里是 `// indirect`；第一个操作生成后 `gen/` 直接引用它们，`go mod tidy` 把它们改成直接依赖，不提交这一步 gearcheck 的整洁检查就失败。
-- 各语言的实现都要通过的用例：`tests/cases/<操作>.json`，一个操作一个文件（`operation`、`cases`）。每个用例是一批里的一项：`params` 是整批共用的参数，`gear_test.go` 的 `batch` 写明哪几个字段组成请求里的一项（`a_text:a` 把用例的 `a_text` 放进那一项的 `a`，用例里没有的字段不放进那一项；只写一个不带 `:` 的字段时，那一项就是这个字段的值本身），其余字段是这一项的结果；`batch` 的字段为空时，用例的 `request` 是整个请求，其余字段是整个响应。`note` 是用例的说明，不参与比较。用例里的数读成 `json.Number`，保留原文（`1.10` 不变成 `1.1`）原样发出；结果与用例按数值精确比、不按写法（`1.1` 等于 `1.10`，超出 float64 精度的整数也分得开）；结果只能近似时（浮点计算、迭代求解），期望的对象里写 `tolerance`（相对容差，一个数），这个对象自己那一层两边都是数的字段（JSON 数，或两边都是写成数的字符串）在 |实际−期望| ≤ 容差×|期望| 时算相等，嵌套的对象照样精确比，结果里出现 `tolerance` 算不等——读与比只在 `internal/casejson`，`gear_test.go` 与 `bench/` 都用它。同一组 `params` 的用例合成一批发出，超过契约里那个字段的 `maxItems` 时分成几批。
-- Go：`github.com/ZhijieGears/scan`；`scan.New(数据目录, 配置)` 实现生成的 `gen.Handler`，`Open`、`Handler`、`Manifest` 与 `New` 的签名每个 Gear 都一样（没有数据的也收数据目录、不用它；gearcheck 核对），launchpad 在进程内直接调，远程调用用 `gen.Client`，签名相同。操作的错误响应引用契约里的 `#/components/responses/Problem`，`Gear.NewError` 用 `gearkit.ProblemFor` 填它。
-- 单独运行：`gear-scan serve --socket PATH` 或 `--port N`，有数据时加 `--data DIR`，有模型时加 `--models DIR`，配置用 `--config FILE`；`/healthz`、`/manifest` 与 `Gear-Timeout` 头来自 [gearkit](https://github.com/ZhijieGears/gearkit)。
-- 每个期望值写明出处（launchpad `gears/README.md` 2.4 节）：每个用例的 `source` 是外部出处的网址（`https://…`：法规或官方的例题、官方计算器的输出、标准的测试向量），或 `reference`（`tests/make/` 的参照实现算出、或 `tests/sources/` 下存的参照输出，两者至少有一个）；实现回显的字段（例如所用规则的版本）列在文件的 `echo` 里，不参与比较；结果里嵌套的字段写成路径（`symbols.position`，经过列表时对每一项）。`TestCaseSources` 查每个用例都写了。
-- 要靠构建标签才编进来的部分（默认不该编进来的：要专利许可的编解码，例如 image 的 `heic`；要 C 库的）：标签写进 `gear.yaml` 的 `build_tags`。用例里写 `without: {<标签>: {<字段>: <没编进它时的期望值>, …}}`，值为 `null` 的字段那时不出现；带这个标签编译的测试文件里写 `func init() { casejson.Built["<标签>"] = true }`。`gear_test.go` 与 `bench/cases` 读用例时按这次编进了哪些换上对应的期望值。gearcheck 核对代码里用到的标签（`//go:build` 与 `casejson.Built` 的键）正是 `build_tags` 声明的，并对每个标签多跑一轮 lint 与测试（devkit 的 README），Gear 自己不写再跑一遍测试的代码；标签要 C 库时，`ci.yml` 给 `go-gear.yml` 加 `apt-packages: <Ubuntu 包名>`。
-- `tests/make/`：程序生成的用例的生成器与参照实现，一个 Go 的 `main` 包：`go run ./tests/make <目录>` 把它生成的文件按在 `tests/` 下的相对路径（`cases/<操作>.json`、`sources/…`）写进那个目录；`TestGeneratedCasesAreCurrent` 重新生成、逐字节比提交的文件，CI 里随测试一起跑；它不能导入被测的实现（模块里只许 `internal/casejson`），否则写进去的是实现回显。改了生成器后跑 `go run ./tests/make tests` 再提交。没有 `tests/make/` 时这项不跑。
-- 加载单位（数据包、原始文件、模型与从代码或数据建出来的东西）在 `New` 里登记进 `gearkit.Units`，默认启动时加载，配置的 `lazy` 改成第一次用到时（只由项目选）。测试在启动时加载的方式下跑全部用例；懒加载只验证两件事（launchpad `gears/README.md` 2.5 节）：`gear_test.go` 的 `unitCase` 给每个单位指定一条用到它的用例（文件与 `note`），`TestLazyUnitsLoadOnFirstUse` 在全懒的 Gear 上跑它，再让 8 个请求同时第一次用到它；CI 带 `-race`（`ci.yml` 的 `race: true`）。数据包与原始文件的构建程序在 `data/`：`go run ./data/build`（用法见 gearkit 的 README）。
-- 要存数据的 Gear（launchpad `gears/README.md` 2.2 节；接口见 gearkit 的 README“存的数据”）加这几处，不存的不写：`gear.yaml` 的 `database: {postgres: 16, extensions: […]}`；`migrations/` 下的 SQL 文件，`gear.go` 用 `//go:embed migrations/*.sql` 导出 `var Migrations embed.FS`，`New` 用 `database.Open` 打开 `Config.Database`；`cmd/gear-scan/main.go` 的 `gearkit.Gear` 加 `Databases`；`gear_test.go` 的每个 Gear 用 `dbtest.New` 给自己的库，`bench/load` 与 `bench/` 里的程序用 `dbtest.Create`。
-- 测试用发布了的数据包，不在每次运行时重建数据或重新生成表：要从代码或来源建出来的，缓存在临时目录之外、以输入的哈希为键；生成的文件是不是最新的，只在 `TestGeneratedCasesAreCurrent` 里比一次（calendar 的整套测试由此从 28.9 s 降到 1.8 s）。
-- 比较分配次数的测试在 `-race` 下数不准（竞态检测时 `sync.Pool` 随机丢掉放回的对象）：这项比较放进一对文件，`//go:build !race` 的那份比，`//go:build race` 的那份只跳过这一项，其余照常跑。
+文档图像的经典计算机视觉：扫描仪扫出的页面与手机拍的文档照片，任何文字。三个操作：`process`（转正、透视矫正、纠偏、去阴影、去噪、增强、二值化）、`detectPage`（找出照片里的页面四边形，可以顺带裁切矫正）、`assessQuality`（模糊、反光、遮挡、不完整的打分与判定）。
+
+- 契约：[`contract/openapi.yaml`](contract/openapi.yaml)；清单：[`gear.yaml`](gear.yaml)。改了契约后跑 `go generate ./gen/...`，再 `go mod tidy`。
+- Go：`github.com/ZhijieGears/scan`；`scan.New(数据目录, 配置)` 实现生成的 `gen.Handler`，`Open`、`Handler`、`Manifest` 与 `New` 的签名每个 Gear 都一样（这个 Gear 没有数据，也收数据目录、不用它），launchpad 在进程内直接调，远程调用用 `gen.Client`。操作的错误响应引用契约里的 `#/components/responses/Problem`，`Gear.NewError` 用 `gearkit.ProblemFor` 填它：请求本身不能处理是 `gear.invalid_request`（不会变），时间预算用完是 `gear.timeout`（可以重试）；一张图、一页的问题写在它自己的结果里（`problems`）。
+- 单独运行：`gear-scan serve --socket PATH` 或 `--port N`，配置用 `--config FILE`；`/healthz`、`/manifest` 与 `Gear-Timeout` 头来自 [gearkit](https://github.com/ZhijieGears/gearkit)。
+- 没有加载单位：算法在调用之前什么都不建，`New` 只读配置（`limits`）。
 
 功能目录分给这个 Gear 的功能：
 
@@ -20,16 +15,60 @@
 
 每个功能做到了哪一步、依据哪些标准与法规、五类候选找到了什么、比过哪些、选了哪个：[`candidates.yaml`](candidates.yaml)（写法见 devkit 的 README）。
 
+## 像素从哪来
+
+- 图片按 image Gear 的读法读：直接把 `github.com/ZhijieGears/image` 的 `ops` 当作库用（launchpad `gears/README.md` 2.2 节“只复用代码……当作普通的库依赖”），格式识别、解码前按文件头核对上限、炸弹与坏文件、EXIF 方向、多页 TIFF、RAW 的内嵌预览、输出的编码都是同一份代码，与 image 的行为一致，不另写一套。分工：image 管格式与通用变换，scan 管文档的视觉处理；要格式转换、缩放、ICC 转换的，先（或后）调 image。
+- SVG 没有可扫描的像素，报 `unsupported`（不装 resvg）。HEIC 只在带 image 的构建标签 `heic` 时可用，与 image 相同。
+- 处理在 8 位不透明的 RGBA 上做（带透明的先铺在白底上）；灰度取 ITU-R BT.601 的亮度。
+- 结果图默认写成 PNG（二值化与文字在有损格式里会糊边），可以选 image 的全部输出格式。
+
+## 上限、内存与时间
+
+- 上限来自配置 `limits`（与 image 同名同义）：`file_bytes` 52428800、`pixels` 50000000（4800 万像素的手机照片放得下）、`side` 65535、`pages` 100；请求不能放宽。解码前按文件头核对，声明巨大尺寸的小文件不花解码的代价；输出（裁切给定的尺寸、纠偏扩大的画布）同样核对 `pixels`。
+- 一页处理时约占每像素 12 字节（解码的图、两份 RGBA 与一份灰度），所以默认上限下一页不超过约 600 MB；页一页一页地处理，处理完就放掉。分析（纠偏、找页面、质量）都在缩小的图上做：纠偏在长边至多 1600 像素、找页面在 640（角点在 2048 上细化）、模糊在 2000、反光在 1000、遮挡在 600。`behavior_test.go` 量 2400 万像素的一页的峰值。
+- 每页在一个 goroutine 上单线程处理（对比时 OpenCV 也设成一个线程）。每一步在循环里每 64 行看一次请求的期限，期限到了整个请求以 `gear.timeout` 结束；这个 Gear 不跑 WebAssembly，没有停不下来的调用。
+
+## 算法
+
+各部分的依据、参数与候选见 `candidates.yaml` 的 `note` 与 `refs`，这里只写约定与取舍。
+
+- **坐标与角度**：像素坐标，x 向右、y 向下，原点在左上像素的左上角（像素中心在 +0.5）；四边形的角按页面上的样子排：左上、右上、右下、左下；角度以度计，屏幕上逆时针为正。缩小 f 倍的分析图上的点 x 在原图是 x·f。
+- **纠偏**：投影轮廓（Postl 1986，Leptonica 的差分平方和），先 1° 一步扫 ±max_angle，再在最好的角度两侧 1° 内 0.05° 一步；横排与竖排各扫一遍，峰高的定行的方向。点按到两个最近的格分摊、轮廓再在 3 格上平滑，否则像素网格让 0° 与 45° 附近出现假的尖峰。行长有限时顶上是一段平台（n 像素长的行到 atan(2/n) 才动），取 1% 以内的平台的中点。置信度 1 − 平均/峰值；没有墨的页是 0。上下颠倒（180°）不读文字分不出来，留给 `rotate`。
+- **找页面**：缩小到 640 的彩色图，σ 1.5 的高斯，每个像素取梯度最大的通道（颜色不同而亮度相近的桌面也看得到），Canny（高低阈 5 与 2.5 级每像素），按梯度方向 ±3° 投 Hough 票，取 40 条峰值线；横向两条、纵向两条组成四边形，图的边框也作为候选（被画框切掉的那条边），要求凸、面积至少 10%、至少三条真实的边、每条真实的边支持至少 0.25；置信度是可见周长上有同向边缘的比例（边框代替的边算可见、无支持），按 置信度 × 面积比^0.3 选最好的。角点在长边至多 2048 的图上沿每条边 63 个点找跨边的最大亮度阶跃，最小二乘拟合、去掉最远的五分之一再拟合。找不到就报原因，不给猜测。
+- **透视矫正**：四个角的单应（DLT），双线性采样；宽高比按 Zhang 与 He（2007）从透视恢复（针孔相机、主点在图中心），近似平行四边形时用对边的平均长度；高取左右两边较长的一条。
+- **二值化**：Otsu（1979）、Sauvola（2000，R = 128）、Wolf 与 Jolion（2004）；窗口的均值与方差用逐列的滑动和，内存只要一行，不建整页的积分图；窗口在页边只含页内的像素。默认 Sauvola、k 0.2、窗口取短边的 2%（至少 15）。
+- **去阴影**：Leptonica pixBackgroundNorm 的做法：缩小至多 8 倍后每个通道做闭运算（先最大再最小，窗口内的墨被去掉）、再同样大小的盒式平滑，原图除以它；窗口默认短边的 4%（至少 15）。
+- **去噪**：中值滤波，Huang（1979）的滑动直方图，边缘像素外延（与 OpenCV medianBlur 一致，用例逐像素对照）。
+- **增强**：`stretch`（默认）把亮度的 1% 与 99% 分位拉到黑白；`clahe`（Zuiderveld 1994）按 OpenCV 的剪裁方式；都只改亮度、保留色度。
+- **质量**：页面在图外的部分按纸色填，不算反光与遮挡。模糊照 scikit-image 0.26 的 `measure.blur_effect`（Crété-Roffet 2007），用例与它对照到 0.002 以内；默认阈值 0.35：用例页（11 像素的字）上 σ 0.7 的高斯通过、σ 1.5 不通过，相当于 2000 像素长边的 A4 页上约 σ 3.5 的模糊。反光是接近饱和（亮度至少 245 且比纸亮 12 级以上）、近白的连片；遮挡是与纸色差 60 级以上、开运算（短边 4% 的方块）后还在、碰到页边的区域；不完整是页面周长落在图外的比例，或没有页面时内容碰到图边的最长比例（先去阴影，整条是暗的边当作扫描仪的盖子跳过）。
+
+## 用例与参照
+
+- `tests/cases/<操作>.json`，一个操作一个文件；每个用例是一批里的一项（`value` 是图片），`params` 是整批的参数，其余字段是期望的结果。
+- **用例由 `tests/make` 生成**（`go run ./tests/make tests`，`TestGeneratedCasesAreCurrent` 逐字节核对）：页面从字形轮廓矢量渲染（Go Regular 与 Noto Sans Arabic、Devanagari、CJK 的子集，`tests/make/fonts/`，SIL OFL 1.1），按已知的角度转、按已知的针孔相机拍（倾斜、偏航、滚转、焦距，单应由相机算出，四个角就是真值）、加已知 σ 的高斯模糊、已知的光照、高光与手指、椒盐噪声。期望值是这些真值：角度、角点、画布大小、墨的掩码（覆盖至少一半的像素）、矫正后的平面页面、周长落在图外的比例（每条边 4000 个点数出来）。生成器不调被测的实现。
+- **比较**在 `scancheck`（测试与 bench 共用）：`{near, within}` 是绝对容差、`{min, max}` 是范围、`{check: image}` 核对格式与尺寸并按 `metric` 与参照图比：`exact`（逐像素）、`psnr`（亮度，dB）、`fmeasure`（墨的 F 值，DIBCO 的算法）；尺寸不同时按最近像素对齐。
+- **参照的输出**在 `tests/sources/`（`bench/native/scan_parts.py export ../tests/sources` 从用例的输入写出，运行方式写在脚本开头）：`opencv.json`（OpenCV 5.1.0：Otsu、medianBlur、CLAHE）、`doxa.json`（doxapy 0.9.9：Otsu、Sauvola、Wolf）、`scikit-image.json`（0.26.0：Otsu、Sauvola、`blur_effect`）。生成器用它们定期望：二值化的 F 值不低于最差的参照减 0.01，中值滤波与 OpenCV 逐像素相同，CLAHE 与 OpenCV 的 PSNR 至少 30 dB，模糊分与 scikit-image 差 0.002 以内。去阴影没有参照库，期望是去掉光照后的真值页（PSNR 至少 24 dB），去阴影后二值化不低于知道光照的理想阈值减 0.05。`reference_test.go` 核对每份参照的输出也满足用例自己的比较。
+- 用例页面小（420×560 的扫描、480×640 的照片），`tests/cases` 约 5 MB；大图（A4 300 dpi、1200 万与 4800 万像素的照片）在 bench 里生成。
+- 公开数据集没有放进来：SmartDoc 2015、DIBCO、DocUNet 都只写了研究用途或没有许可证，不能放进 Apache-2.0 的仓库（`candidates.yaml` 的 `refs` 记着它们）。
+
+## 跟随的上游
+
+| 部分 | 上游 | 多久对照 |
+| --- | --- | --- |
+| 解码与编码 | [ZhijieGears/image](https://github.com/ZhijieGears/image) 的 `ops` | image 每发一个版本 |
+| 二值化、中值、CLAHE 的参照 | [OpenCV](https://github.com/opencv/opencv)、[doxa](https://github.com/brandonmpetty/Doxa) | 每季度一次，或改用例时 |
+| 模糊分 | [scikit-image](https://github.com/scikit-image/scikit-image) `measure.blur_effect` | 每季度一次 |
+| 纠偏与背景归一 | [Leptonica](https://github.com/DanBloomberg/leptonica) `skew.c`、`adaptmap.c` | 每半年一次 |
+
 ## 候选与选择
 
 用 devkit 的 `gearbench` 量（用法与 `bench/` 的约定见 devkit 的 README），原始输出在 `bench/results/`；报“可以测了”之前跑 `gearbench -check <部分名>…`。`bench/` 的分工：
 
-- `bench/cases`：每个部分的用例，`Sources[<部分名>] = cases.Source{…}`：`File` 是 `tests/cases/` 下的文件，`Select` 从中挑；要靠程序生成的（太大不便提交，或由参数造出来）写 `Generate`，接在选出的之后，只用生成的时不写 `File`。
-- `bench/adapt/<候选>`：每个候选怎样调，`Prepare(用例) 输入` 与 `Run(输入) 结果`。把用例变成候选要的输入（编码、组请求、建对象）都放在 `Prepare` 里：每个用例只做一次、在计时之外，计时的只有 `Run`；不要在 `Run` 里再按用例内容找缓存。
-- `bench/compare/parts.go`：每个部分的 `Part`，列出候选（`Name`、`Footprint`、它的 `Prepare` 与 `Run`；没通过适配、不计时的候选不写 `Footprint`，只跑正确性测试，`bench/list` 照样列出它、程序名留空）；结果不能按 JSON 原样比的（像素、有损编码）写 `Check`，代替原样比较。
-- `bench/footprint/<程序>/main.go`：只有一行 `measure.Run(<部分名>, <候选>.Prepare, <候选>.Run)`，`baseline` 是 `measure.Run("", nil, nil)`；经 cgo 在 C 的堆上分配的候选用 `cheap.RunC`（`bench/footprint/measure/cheap`，把 glibc `mallinfo2` 量到的 C 堆的增长加进读数，只有它要 C 编译器；没有这种候选的 Gear 删掉 `cheap/`，别的不用改）。`measure` 带着每个程序共有的部分（Gear 的 `gen`、读用例），所以 `baseline` 不会比候选重；测试守着每个程序都从 `measure` 起。
-- `bench/load`：量加载（`gearbench -load`）：装上已发布的数据包，项目提供的表（`gear.yaml` 的 `provided`）从 `tests/data/<表>.csv` 的样例行建出来。
-- 别的语言按原生方式量的候选列在 `bench/native.yaml`。
+- `bench/cases`：每个部分的用例，从 `tests/cases/` 选，另加在 bench 里生成的大图（`bench/inputs`）。
+- `bench/adapt/<候选>`：每个候选的 `Prepare`（解码、建选项，在计时之外）与 `Run`（计时）。
+- `bench/compare/parts.go`：每个部分的候选与 `Check`（像素与角度比不了逐字节，按用例的容差判）。
+- `bench/footprint/<程序>`：一行 `measure.Run`，量常驻内存；没通过适配的候选没有程序、不计时，只跑正确性测试。
+- 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）。
 
 ## 版本
 
@@ -37,4 +76,4 @@ Go 1.27.5。
 
 ## 许可证
 
-Apache-2.0。
+Apache-2.0。`tests/make/fonts/` 的字体子集是 SIL Open Font License 1.1（`tests/make/fonts/OFL.txt`）。

@@ -25,7 +25,7 @@ import skimage
 from PIL import Image
 from skimage import exposure, filters, measure
 
-# One thread for OpenCV, as the Gear runs each page on one goroutine.
+# One thread for OpenCV, as the Gear runs each page on one goroutine (README.md, 上限、内存与时间).
 cv2.setNumThreads(1)
 
 VERSIONS = {

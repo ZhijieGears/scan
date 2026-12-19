@@ -31,7 +31,6 @@ func Otsu(hist *[256]int) int {
 	return at
 }
 
-// Threshold makes pixels at or below t ink (0) and the rest paper (255).
 func Threshold(g *Gray, t int) *Gray {
 	out := NewGray(g.W, g.H)
 	for i, v := range g.Pix {
@@ -56,7 +55,7 @@ func windowStats(ctx context.Context, g *Gray, win int, row func(y int, mean, st
 	add := func(y int, sign int64) {
 		p := g.Pix[y*w : (y+1)*w]
 		for x, v := range p {
-			col[x] = uint64(int64(col[x]) + sign*int64(v))                 //nolint:gosec // sums of bytes stay positive
+			col[x] = uint64(int64(col[x]) + sign*int64(v))              //nolint:gosec // sums of bytes stay positive
 			colSq[x] = uint64(int64(colSq[x]) + sign*int64(v)*int64(v)) //nolint:gosec // sums of squares stay positive
 		}
 	}

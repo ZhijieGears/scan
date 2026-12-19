@@ -1,6 +1,4 @@
-// Package cv holds the classical computer vision of the scan Gear: grayscale planes, geometry, filters,
-// binarisation, deskew, page detection and the quality scores. Every function works on one page at a time,
-// single-threaded, and stops with ctx's error when ctx ends.
+// Package cv is the classical computer vision of the scan Gear (README.md, 算法).
 package cv
 
 import (
@@ -9,21 +7,18 @@ import (
 	"math"
 )
 
-// Gray is an 8-bit plane, one byte per pixel, rows without padding.
 type Gray struct {
 	Pix  []uint8
 	W, H int
 }
 
-// White fills what lies outside an image when the result is a page.
 var White = [3]uint8{255, 255, 255}
 
 func NewGray(w, h int) *Gray { return &Gray{Pix: make([]uint8, w*h), W: w, H: h} }
 
 func (g *Gray) At(x, y int) uint8 { return g.Pix[y*g.W+x] }
 
-// checkEvery is how many rows a loop runs between two looks at ctx: a row of a 48-megapixel page takes well
-// under a millisecond, so 64 rows keep the reaction to a spent budget within tens of milliseconds.
+// checkEvery is the rows between two looks at the deadline (README.md, 上限、内存与时间).
 const checkEvery = 64
 
 func check(ctx context.Context, y int) error {
@@ -38,7 +33,6 @@ func luma(r, g, b uint8) uint8 {
 	return uint8((19595*uint32(r) + 38470*uint32(g) + 7471*uint32(b) + 1<<15) >> 16) //nolint:gosec // weights sum to 65536
 }
 
-// GrayOf is the luma of every pixel of m, which is opaque (Flatten has laid it on white).
 func GrayOf(ctx context.Context, m *image.RGBA) (*Gray, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	g := NewGray(w, h)
@@ -56,13 +50,10 @@ func GrayOf(ctx context.Context, m *image.RGBA) (*Gray, error) {
 	return g, nil
 }
 
-// Factor is the smallest whole factor that brings the longer side of w by h to at most side.
 func Factor(w, h, side int) int {
 	return max(1, (max(w, h)+side-1)/side)
 }
 
-// Shrink averages blocks of f by f pixels (the last row and column of blocks hold what is left); pixel (i, j) of
-// the result covers [i f, (i + 1) f) of the source, so a point at x in its coordinates is at x f in the source's.
 func Shrink(ctx context.Context, g *Gray, f int) (*Gray, error) {
 	if f == 1 {
 		return g, nil
@@ -92,7 +83,6 @@ func Shrink(ctx context.Context, g *Gray, f int) (*Gray, error) {
 	return out, nil
 }
 
-// ShrinkRGBA is Shrink for each channel of an opaque RGBA image.
 func ShrinkRGBA(ctx context.Context, m *image.RGBA, f int) (*image.RGBA, error) {
 	sw, sh := m.Rect.Dx(), m.Rect.Dy()
 	if f == 1 {
@@ -130,7 +120,6 @@ func ShrinkRGBA(ctx context.Context, m *image.RGBA, f int) (*image.RGBA, error) 
 	return out, nil
 }
 
-// Histogram counts the pixels of each gray level.
 func (g *Gray) Histogram() [256]int {
 	var hist [256]int
 	for _, v := range g.Pix {
@@ -139,7 +128,6 @@ func (g *Gray) Histogram() [256]int {
 	return hist
 }
 
-// Percentile is the smallest level at or below which at least p percent of the pixels lie.
 func Percentile(hist *[256]int, p float64) int {
 	total := 0
 	for _, n := range hist {
@@ -166,7 +154,6 @@ func clamp8(v float64) uint8 {
 	return uint8(v + 0.5)
 }
 
-// Paper is the mean colour of the brightest tenth of m's pixels by luma: the paper of a document page.
 func Paper(m *image.RGBA) [3]uint8 {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	var hist [256]int
@@ -197,7 +184,6 @@ func Paper(m *image.RGBA) [3]uint8 {
 	return [3]uint8{clamp8(s[0] / n), clamp8(s[1] / n), clamp8(s[2] / n)}
 }
 
-// RGBAOf is the opaque RGBA image of g.
 func RGBAOf(g *Gray) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, g.W, g.H))
 	for i, v := range g.Pix {

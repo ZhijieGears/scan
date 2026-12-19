@@ -1,6 +1,4 @@
-// Package scancheck compares results with the expectations of tests/cases, for the tests and for bench: numbers
-// near a value or within a range, and result images against reference images by an exact match, PSNR or the
-// F-measure of their ink.
+// Package scancheck compares results with the expectations of tests/cases (README.md, 用例与参照).
 package scancheck
 
 import (
@@ -32,9 +30,7 @@ func Num(v any) (float64, bool) {
 	return 0, false
 }
 
-// Match lists how got differs from want, at path. In want, {near, within} accepts a number at most within from
-// near, {min, max} (either may be left out) a number between them, {check: any} anything present, {check: image}
-// an image (Image); other objects and arrays are compared member by member, the rest exactly.
+// Match lists how got differs from want (README.md, 用例与参照).
 func Match(path string, got, want any) []string {
 	switch w := want.(type) {
 	case map[string]any:
@@ -125,7 +121,7 @@ func number(path string, got any, ok func(float64) bool, want map[string]any) []
 	return nil
 }
 
-// Decode reads an image file as the Gear reads its inputs, oriented, as RGBA.
+// Decode reads an image file as the Gear does (README.md, 像素从哪来).
 func Decode(b []byte) (*image.RGBA, error) {
 	s, p := imgops.Open(context.Background(), b, imgops.Env{Limits: imgops.DefaultLimits()})
 	if p != nil {
@@ -138,8 +134,6 @@ func Decode(b []byte) (*image.RGBA, error) {
 	return m, nil
 }
 
-// Image checks a result image: format, width and height as Match does, bytes against the data, and with ref the
-// metric (exact, psnr or fmeasure) against the reference PNG at least min.
 func Image(path string, got any, want map[string]any) []string {
 	g, ok := got.(map[string]any)
 	if !ok {
@@ -187,7 +181,6 @@ func lumaPlane(m image.Image, w, h int) []float64 {
 	out := make([]float64, w*h)
 	for y := range h {
 		for x := range w {
-			// Nearest neighbour when the sizes differ.
 			sx := b.Min.X + x*b.Dx()/w
 			sy := b.Min.Y + y*b.Dy()/h
 			r, g, bl, _ := m.At(sx, sy).RGBA()

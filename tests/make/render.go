@@ -61,7 +61,6 @@ type oneFace struct{ f *font.Face }
 
 func (o oneFace) ResolveFace(rune) *font.Face { return o.f }
 
-// seg is a path segment in page coordinates: op 0 move, 1 line, 2 quad, 3 cube.
 type seg struct {
 	op  int
 	pts [3]Point
@@ -69,7 +68,6 @@ type seg struct {
 
 type Point struct{ X, Y float64 }
 
-// glyphs shapes the script's text at size pixels and returns its glyphs as (outline, advance) in visual order.
 type glyph struct {
 	segs    []seg
 	advance float64
@@ -118,7 +116,6 @@ func shape(name string, size float64) []glyph {
 	return out
 }
 
-// page is a document page in page coordinates: paper, and ink as glyph outlines and rectangles.
 type page struct {
 	w, h float64
 	ink  [][]seg
@@ -139,8 +136,6 @@ func (p *page) rect(x0, y0, x1, y1 float64) {
 	p.ink = append(p.ink, []seg{{op: 0, pts: [3]Point{{x0, y0}}}, {op: 1, pts: [3]Point{{x1, y0}}}, {op: 1, pts: [3]Point{{x1, y1}}}, {op: 1, pts: [3]Point{{x0, y1}}}})
 }
 
-// textPage lays the script's text in horizontal lines (right-aligned for arabic) or, with vertical, in columns
-// from right to left, inside margin, and adds a heading bar unless bare.
 func textPage(w, h float64, name string, size, margin float64, vertical bool) *page {
 	p := &page{w: w, h: h}
 	gs := shape(name, size)
@@ -183,7 +178,6 @@ func textPage(w, h float64, name string, size, margin float64, vertical bool) *p
 	return p
 }
 
-// rasterize gives the coverage of the paths mapped by T on a w by h image.
 func rasterize(paths [][]seg, w, h int, T func(Point) Point) *image.Alpha {
 	r := vector.NewRasterizer(w, h)
 	pt := func(p Point) (float32, float32) {
@@ -218,7 +212,6 @@ func rasterize(paths [][]seg, w, h int, T func(Point) Point) *image.Alpha {
 
 type rgb [3]float64
 
-// look is how a page appears: its paper, its ink and the light on it as a factor over page coordinates.
 type look struct {
 	paper, ink rgb
 	light      func(p Point) float64
@@ -226,8 +219,6 @@ type look struct {
 
 func even(Point) float64 { return 1 }
 
-// photo draws the page mapped by T over a background on a w by h image; inv maps image points back to page
-// coordinates for the light.
 func photo(pg *page, lk look, w, h int, T, inv func(Point) Point, bg func(x, y int) rgb) *image.RGBA {
 	border := rasterize([][]seg{{
 		{op: 0, pts: [3]Point{{0, 0}}}, {op: 1, pts: [3]Point{{pg.w, 0}}}, {op: 1, pts: [3]Point{{pg.w, pg.h}}}, {op: 1, pts: [3]Point{{0, pg.h}}},
@@ -263,7 +254,6 @@ func clamp(v float64) uint8 {
 
 func flat(c rgb) func(int, int) rgb { return func(int, int) rgb { return c } }
 
-// wood is a background of stripes with grain, from a fixed seed.
 func wood(seed uint64) func(x, y int) rgb {
 	r := rand.New(rand.NewPCG(seed, 1))
 	phase := make([]float64, 64)
@@ -280,7 +270,6 @@ func wood(seed uint64) func(x, y int) rgb {
 	}
 }
 
-// truthMask is the ink of the page at its own size: 0 where at least half of a pixel is covered, else 255.
 func truthMask(pg *page) *image.Gray {
 	w, h := int(pg.w), int(pg.h)
 	a := rasterize(pg.ink, w, h, func(p Point) Point { return p })
@@ -293,9 +282,6 @@ func truthMask(pg *page) *image.Gray {
 	return g
 }
 
-// camera maps the page plane through a pinhole camera: the page, centred on the optical axis at distance d,
-// turned by tilt about its horizontal axis, by yaw about its vertical axis and by roll in its plane (degrees),
-// projected with focal length f onto a w by h image whose principal point is its centre, then moved by (dx, dy).
 type camera struct {
 	tilt, yaw, roll, d, f, dx, dy float64
 	w, h                          int
@@ -306,7 +292,6 @@ func (c camera) homography(pg *page) [9]float64 {
 	ct, st := math.Cos(c.tilt*rad), math.Sin(c.tilt*rad)
 	cy, sy := math.Cos(c.yaw*rad), math.Sin(c.yaw*rad)
 	cr, sr := math.Cos(c.roll*rad), math.Sin(c.roll*rad)
-	// R = Rx(tilt) Ry(yaw) Rz(roll); a page point (x, y, 0) relative to the page centre goes to R (x, y, 0) + (0, 0, d).
 	rz := [3][3]float64{{cr, -sr, 0}, {sr, cr, 0}, {0, 0, 1}}
 	ry := [3][3]float64{{cy, 0, sy}, {0, 1, 0}, {-sy, 0, cy}}
 	rx := [3][3]float64{{1, 0, 0}, {0, ct, -st}, {0, st, ct}}
@@ -323,7 +308,6 @@ func (c camera) homography(pg *page) [9]float64 {
 	}
 	R := mul(rx, mul(ry, rz))
 	u0, v0 := float64(c.w)/2+c.dx, float64(c.h)/2+c.dy
-	// Columns of [r1 r2 t] times K, with the page centre at the origin of page coordinates.
 	cx, cyy := pg.w/2, pg.h/2
 	var H [9]float64
 	for i := range 3 {
@@ -359,8 +343,6 @@ func invert(H [9]float64) [9]float64 {
 	}
 }
 
-// turn maps page coordinates onto a canvas of the page turned by deg counter-clockwise on the screen about its
-// centre, the canvas grown to keep every corner.
 func turn(pg *page, deg float64) (func(Point) Point, func(Point) Point, int, int) {
 	c, s := math.Cos(deg*math.Pi/180), math.Sin(deg*math.Pi/180)
 	w := math.Abs(pg.w*c) + math.Abs(pg.h*s)
@@ -395,7 +377,6 @@ func toRGBA(g *image.Gray) *image.RGBA {
 	return m
 }
 
-// gaussBlur convolves each channel with a Gaussian of sigma pixels, repeating the edges.
 func gaussBlur(m *image.RGBA, sigma float64) *image.RGBA {
 	r := int(math.Ceil(3 * sigma))
 	k := make([]float64, 2*r+1)
@@ -438,7 +419,6 @@ func gaussBlur(m *image.RGBA, sigma float64) *image.RGBA {
 	return out
 }
 
-// noise adds Gaussian noise of sigma levels, the same to each channel, from a fixed seed.
 func noise(m *image.RGBA, sigma float64, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 2))
 	for i := 0; i < len(m.Pix); i += 4 {
@@ -449,7 +429,6 @@ func noise(m *image.RGBA, sigma float64, seed uint64) {
 	}
 }
 
-// saltPepper turns a share of the pixels black or white, from a fixed seed.
 func saltPepper(m *image.RGBA, share float64, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 3))
 	for i := 0; i < len(m.Pix); i += 4 {
@@ -463,7 +442,6 @@ func saltPepper(m *image.RGBA, share float64, seed uint64) {
 	}
 }
 
-// glare brightens the image by a Gaussian highlight of white light: amplitude levels at (cx, cy), radii rx, ry.
 func glare(m *image.RGBA, cx, cy, rx, ry, amplitude float64) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	for y := range h {
@@ -478,7 +456,6 @@ func glare(m *image.RGBA, cx, cy, rx, ry, amplitude float64) {
 	}
 }
 
-// finger draws a capsule of skin colour from (x0, y0) to (x1, y1), radius r, with soft shading.
 func finger(m *image.RGBA, x0, y0, x1, y1, r float64) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	skin := rgb{205, 150, 120}

@@ -47,11 +47,10 @@ func jpegB64(m image.Image, q int) string {
 	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
-// imageCheck is the spec scancheck compares a result image with: its format and size, and, with ref, a metric
-// against the reference image.
-func imageCheck(format string, w, h obj) obj { return obj{"check": "image", "format": format, "width": w, "height": h} }
+func imageCheck(format string, w, h obj) obj {
+	return obj{"check": "image", "format": format, "width": w, "height": h}
+}
 
-// withRef adds the reference as a gray PNG: the metrics compare luma.
 func withRef(c obj, ref image.Image, metric string, min float64) obj {
 	c["ref"] = pngB64(lumaOf(ref))
 	c["metric"] = metric
@@ -78,7 +77,7 @@ func write(dir, name string, v any) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		panic(err)
 	}
-	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil { //nolint:gosec // generated test data
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
 		panic(err)
 	}
 }

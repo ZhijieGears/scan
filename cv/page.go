@@ -17,11 +17,9 @@ type Page struct {
 	Corners    Quad
 	Confidence float64
 	Reason     string
-	// Outside is the share of the quadrilateral's perimeter outside the image.
-	Outside float64
+	Outside    float64
 }
 
-// line is ρ = x cos θ + y sin θ in the coordinates of the analysis image.
 type line struct {
 	theta, rho float64
 	votes      int
@@ -72,7 +70,6 @@ func gaussian(sigma float64) []float32 {
 	return k
 }
 
-// blur convolves a plane with the kernel k along both axes, repeating the edge pixels.
 func blur(p []float32, w, h int, k []float32) {
 	r := len(k) / 2
 	tmp := make([]float32, max(w, h))
@@ -117,7 +114,7 @@ func findEdges(m *image.RGBA, sigma float64) *edges {
 		at := func(x, y int) float32 { return plane[min(h-1, max(0, y))*w+min(w-1, max(0, x))] }
 		for y := range h {
 			for x := range w {
-				// Sobel's operator, divided by 8 to give levels per pixel.
+				// Sobel's operator (Sobel and Feldman (1968)), divided by 8 to give levels per pixel.
 				gx := (at(x+1, y-1) + 2*at(x+1, y) + at(x+1, y+1) - at(x-1, y-1) - 2*at(x-1, y) - at(x-1, y+1)) / 8
 				gy := (at(x-1, y+1) + 2*at(x, y+1) + at(x+1, y+1) - at(x-1, y-1) - 2*at(x, y-1) - at(x+1, y-1)) / 8
 				if v := gx*gx + gy*gy; v > mag[y*w+x] {
@@ -208,15 +205,11 @@ func (e *edges) hough(minVotes int) []line {
 		t0 := int(math.Round(float64(e.angle[i]) * thetaBins / math.Pi))
 		for d := -spread; d <= spread; d++ {
 			t := t0 + d
-			flip := false
 			if t < 0 {
 				t += thetaBins
-				flip = true
 			} else if t >= thetaBins {
 				t -= thetaBins
-				flip = true
 			}
-			_ = flip
 			r := int(math.Round(x*cosT[t]+y*sinT[t])) + diag
 			acc[t*nr+r]++
 		}
@@ -261,8 +254,7 @@ func (e *edges) hough(minVotes int) []line {
 	return out
 }
 
-// support is the share of the length of segment a–b inside the image along which an edge pixel within one pixel
-// has a gradient within 15° of the segment's normal, and that length.
+// support is the share of a side with edges along it (README.md, 算法: 找页面).
 func (e *edges) support(a, b Point) (float64, float64) {
 	nx, ny := -(b.Y - a.Y), b.X-a.X
 	n := math.Hypot(nx, ny)
@@ -309,9 +301,7 @@ func (e *edges) support(a, b Point) (float64, float64) {
 	return float64(hits) / float64(inside), length
 }
 
-// FindPage finds the page of a photo as the quadrilateral of four straight edges (Hough lines on Canny edges,
-// with the image's own borders standing in for edges cut off by the frame) that is best supported by edges along
-// its visible perimeter, preferring large ones; the corners are refined on the image at up to 2048 pixels.
+// FindPage finds the page of a photo (README.md, 算法: 找页面).
 func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, error) {
 	W, H := m.Rect.Dx(), m.Rect.Dy()
 	f := Factor(W, H, pageSide)
@@ -330,7 +320,6 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 	}
 	var horiz, vert []line
 	for _, l := range lines {
-		// A line whose normal is within 45° of vertical runs across the image.
 		if l.theta > math.Pi/4 && l.theta < 3*math.Pi/4 {
 			horiz = append(horiz, l)
 		} else {
@@ -340,14 +329,13 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 	fw, fh := float64(w), float64(h)
 	horiz = append(horiz, line{theta: math.Pi / 2, rho: 0, border: true}, line{theta: math.Pi / 2, rho: fh, border: true})
 	vert = append(vert, line{theta: 0, rho: 0, border: true}, line{theta: 0, rho: fw, border: true})
-	// The height at the image's middle column of a line across, or the x at its middle row of a line down.
 	across := func(l line) float64 { c, s := l.normal(); return (l.rho - c*fw/2) / s }
 	down := func(l line) float64 { c, s := l.normal(); return (l.rho - s*fh/2) / c }
 	type cand struct {
-		q            Quad
-		conf, score  float64
-		outside      float64
-		realSides    int
+		q           Quad
+		conf, score float64
+		outside     float64
+		realSides   int
 	}
 	var best cand
 	any := false
@@ -393,7 +381,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 						a, c := q[k], q[(k+1)%4]
 						perimeter += dist(a, c)
 						if sides[k].border {
-							// A side standing in for one cut off by the frame is visible and unsupported.
+							// Visible and unsupported (README.md, 算法: 找页面).
 							vis := clipLen(a, c, fw, fh)
 							visible += vis
 							outsideLen += dist(a, c)
@@ -438,10 +426,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 	return Page{Found: true, Corners: q, Confidence: best.conf, Outside: best.outside}, nil
 }
 
-// refine moves each side of q onto the strongest step of the luma across it, on m scaled to at most 2048 pixels:
-// along 64 points of the side it looks within a band of the coarse scale for the largest derivative across the
-// side, fits a line to the points by least squares, drops the fifth farthest from it and fits again. Sides on the
-// image's border and sides without a clear step keep their place.
+// refine moves the sides onto the step of the luma across them (README.md, 算法: 找页面).
 func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error) {
 	W, H := m.Rect.Dx(), m.Rect.Dy()
 	f := Factor(W, H, 2048)
@@ -478,24 +463,18 @@ func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error
 		dx, dy := b.X-a.X, b.Y-a.Y
 		n := math.Hypot(dx, dy)
 		nx, ny := -dy/n, dx/n
-		var px, py, ws []float64
+		var px, py []float64
 		for s := 1; s < 64; s++ {
 			t := float64(s) / 64
 			cx, cy := a.X+dx*t, a.Y+dy*t
 			bestD, bestO := 0.0, 0.0
-			var prev, cur float64
-			prev = math.NaN()
-			var ds []float64
+			prev := math.NaN()
 			for o := -band; o <= band; o += 0.5 {
-				cur = at(cx+nx*o, cy+ny*o)
+				cur := at(cx+nx*o, cy+ny*o)
 				if !math.IsNaN(prev) && !math.IsNaN(cur) {
-					d := math.Abs(cur - prev)
-					ds = append(ds, d)
-					if d > bestD {
+					if d := math.Abs(cur - prev); d > bestD {
 						bestD, bestO = d, o-0.25
 					}
-				} else {
-					ds = append(ds, 0)
 				}
 				prev = cur
 			}
@@ -504,7 +483,6 @@ func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error
 			}
 			px = append(px, cx+nx*bestO)
 			py = append(py, cy+ny*bestO)
-			ws = append(ws, bestD)
 		}
 		if len(px) < 16 {
 			continue
@@ -531,13 +509,11 @@ func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error
 		if l2, good := fitLine(qx, qy); good {
 			l = l2
 		}
-		// A refined side stays within the band of the coarse one, and nearly parallel to it.
 		c2, s2 := l.normal()
 		if math.Abs(c2*nx+s2*ny) < math.Cos(5*math.Pi/180) {
 			continue
 		}
 		sides[k] = line{theta: l.theta, rho: l.rho * sc}
-		sides[k].theta = l.theta
 		ok[k] = true
 	}
 	out := q
@@ -550,7 +526,6 @@ func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error
 			out[k] = p
 		}
 	}
-	// A corner whose sides were not both refined moves with the refined one along its coarse partner.
 	for k := range 4 {
 		prev := (k + 3) % 4
 		if ok[k] == ok[prev] {
@@ -576,7 +551,7 @@ func lineThrough(a, b Point) line {
 	return line{theta: math.Atan2(ny, nx), rho: nx*a.X + ny*a.Y}
 }
 
-// fitLine is the total least-squares line through the points (the principal axis of their scatter).
+// fitLine is the line of closest fit of Pearson, "On lines and planes of closest fit" (1901).
 func fitLine(xs, ys []float64) (line, bool) {
 	n := float64(len(xs))
 	if n < 2 {
@@ -596,7 +571,6 @@ func fitLine(xs, ys []float64) (line, bool) {
 		syy += dy * dy
 		sxy += dx * dy
 	}
-	// The normal is the eigenvector of the smaller eigenvalue of the scatter matrix.
 	theta := 0.5*math.Atan2(2*sxy, sxx-syy) + math.Pi/2
 	return line{theta: theta, rho: mx*math.Cos(theta) + my*math.Sin(theta)}, true
 }

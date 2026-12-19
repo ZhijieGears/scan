@@ -12,7 +12,7 @@ type Point struct{ X, Y float64 }
 // Quad lists top left, top right, bottom right, bottom left (contract/openapi.yaml, Quad).
 type Quad [4]Point
 
-// Homography maps (x, y) to ((h0 x + h1 y + h2) / w, (h3 x + h4 y + h5) / w) with w = h6 x + h7 y + 1.
+// Homography is the 3 by 3 matrix of Hartley and Zisserman (2004) section 2.3 with its last element 1.
 type Homography [8]float64
 
 func (h *Homography) Map(x, y float64) (float64, float64) {
@@ -62,7 +62,6 @@ func HomographyFrom(src, dst [4]Point) (Homography, error) {
 
 func dist(a, b Point) float64 { return math.Hypot(a.X-b.X, a.Y-b.Y) }
 
-// Convex is true when q is a convex quadrilateral, its corners in clockwise order on the screen.
 func (q Quad) Convex() bool {
 	for i := range 4 {
 		a, b, c := q[i], q[(i+1)%4], q[(i+2)%4]
@@ -99,10 +98,12 @@ func RectSize(q Quad, w, h int) (int, int) {
 }
 
 func perspectiveRatio(q Quad, u0, v0 float64) (float64, bool) {
-	// Zhang and He number the corners m1 (0, 0), m2 (w, 0), m3 (0, h), m4 (w, h).
+	// Zhang and He (2007) number the corners m1 (0, 0), m2 (w, 0), m3 (0, h), m4 (w, h).
 	m := [4][3]float64{
-		{q[0].X - u0, q[0].Y - v0, 1}, {q[1].X - u0, q[1].Y - v0, 1},
-		{q[3].X - u0, q[3].Y - v0, 1}, {q[2].X - u0, q[2].Y - v0, 1},
+		{q[0].X - u0, q[0].Y - v0, 1},
+		{q[1].X - u0, q[1].Y - v0, 1},
+		{q[3].X - u0, q[3].Y - v0, 1},
+		{q[2].X - u0, q[2].Y - v0, 1},
 	}
 	cross := func(a, b [3]float64) [3]float64 {
 		return [3]float64{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
@@ -116,7 +117,7 @@ func perspectiveRatio(q Quad, u0, v0 float64) (float64, bool) {
 		n2[i] = k2*m[1][i] - m[0][i]
 		n3[i] = k3*m[2][i] - m[0][i]
 	}
-	// Equation (11) of Zhang and He with the principal point already subtracted.
+	// Equation (11) of Zhang and He (2007) with the principal point already subtracted.
 	den := n2[2] * n3[2]
 	if math.Abs(k2-1) < 0.01 && math.Abs(k3-1) < 0.01 || math.Abs(den) < 1e-9 {
 		return 0, false
@@ -134,8 +135,7 @@ func perspectiveRatio(q Quad, u0, v0 float64) (float64, bool) {
 	return r, true
 }
 
-// sampler reads an opaque RGBA image bilinearly at continuous coordinates (pixel centres at +0.5); outside the
-// image it gives fill.
+// sampler reads bilinearly at continuous coordinates (README.md, 算法: 坐标与角度).
 type sampler struct {
 	m    *image.RGBA
 	w, h int
@@ -167,7 +167,6 @@ func (s *sampler) at(x, y float64, out []uint8) {
 	}
 }
 
-// Warp writes the w by h image whose pixel centre (u, v) shows m at back(u, v).
 func Warp(ctx context.Context, m *image.RGBA, w, h int, fill [3]uint8, back func(u, v float64) (float64, float64)) (*image.RGBA, error) {
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	s := sampler{m: m, w: m.Rect.Dx(), h: m.Rect.Dy(), fill: [4]uint8{fill[0], fill[1], fill[2], 0xFF}}
@@ -184,7 +183,6 @@ func Warp(ctx context.Context, m *image.RGBA, w, h int, fill [3]uint8, back func
 	return out, nil
 }
 
-// Rectify maps the quadrilateral q of m onto a w by h rectangle; outside m it is fill.
 func Rectify(ctx context.Context, m *image.RGBA, q Quad, w, h int, fill [3]uint8) (*image.RGBA, error) {
 	rect := [4]Point{{0, 0}, {float64(w), 0}, {float64(w), float64(h)}, {0, float64(h)}}
 	H, err := HomographyFrom(rect, q)
@@ -194,8 +192,8 @@ func Rectify(ctx context.Context, m *image.RGBA, q Quad, w, h int, fill [3]uint8
 	return Warp(ctx, m, w, h, fill, H.Map)
 }
 
-// Rotate turns m by angle degrees counter-clockwise on the screen about its centre, on a canvas that keeps every
-// corner, filled with fill.
+// Rotate turns m counter-clockwise on the screen about its centre, on a canvas that keeps every corner
+// (contract/openapi.yaml, DeskewStep).
 func Rotate(ctx context.Context, m *image.RGBA, angle float64, fill [3]uint8) (*image.RGBA, error) {
 	w, h := float64(m.Rect.Dx()), float64(m.Rect.Dy())
 	c, s := math.Cos(angle*math.Pi/180), math.Sin(angle*math.Pi/180)
@@ -203,15 +201,12 @@ func Rotate(ctx context.Context, m *image.RGBA, angle float64, fill [3]uint8) (*
 	bh := math.Abs(w*s) + math.Abs(h*c)
 	ow, oh := max(1, int(math.Ceil(bw-1e-6))), max(1, int(math.Ceil(bh-1e-6)))
 	cx, cy, ox, oy := w/2, h/2, float64(ow)/2, float64(oh)/2
-	// A counter-clockwise turn on the screen (y down) takes (dx, dy) to (dx c + dy s, −dx s + dy c); back is
-	// the clockwise turn.
 	return Warp(ctx, m, ow, oh, fill, func(u, v float64) (float64, float64) {
 		dx, dy := u-ox, v-oy
 		return cx + dx*c - dy*s, cy + dx*s + dy*c
 	})
 }
 
-// QuarterTurn turns m clockwise by quarter quarters of a turn, exactly.
 func QuarterTurn(m *image.RGBA, quarters int) *image.RGBA {
 	quarters = ((quarters % 4) + 4) % 4
 	if quarters == 0 {

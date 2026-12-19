@@ -46,7 +46,6 @@ func AssessQuality(ctx context.Context, req *gen.AssessQualityRequest, b64 strin
 	return res, nil
 }
 
-// pageRegion is the page of m at most side pixels on its longer side: the page found, rectified, or all of m.
 func pageRegion(ctx context.Context, m *image.RGBA, p cv.Page, side int) (*image.RGBA, error) {
 	if !p.Found {
 		return cv.ShrinkRGBA(ctx, m, cv.Factor(m.Rect.Dx(), m.Rect.Dy(), side))
@@ -61,7 +60,7 @@ func pageRegion(ctx context.Context, m *image.RGBA, p cv.Page, side int) (*image
 	for i := range q {
 		q[i] = cv.Point{X: q[i].X / float64(f), Y: q[i].Y / float64(f)}
 	}
-	// What lies outside the image is filled with the paper's colour, so it counts as neither glare nor occlusion.
+	// Filled with the paper's colour (README.md, 算法: 质量).
 	return cv.Rectify(ctx, small, q, max(1, (w+f-1)/f), max(1, (h+f-1)/f), cv.Paper(small))
 }
 

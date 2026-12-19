@@ -2810,7 +2810,7 @@ func (s *ShadowStep) SetWindow(val OptInt) {
 // The highest score each check accepts.
 // Ref: #/components/schemas/Thresholds
 type Thresholds struct {
-	// Default 0.45.
+	// Default 0.35.
 	Blur OptFloat64 `json:"blur"`
 	// Default 0.01.
 	Glare OptFloat64 `json:"glare"`

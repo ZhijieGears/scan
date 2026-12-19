@@ -23,12 +23,10 @@ var (
 
 func identity(p Point) Point { return p }
 
-// scanOf is a flatbed scan of pg: the page fills the image.
 func scanOf(pg *page, lk look) *image.RGBA {
 	return photo(pg, lk, int(pg.w), int(pg.h), identity, identity, flat(lk.paper))
 }
 
-// turnedScan is a scan of pg turned by deg, the canvas around it the scanner's white lid.
 func turnedScan(pg *page, deg float64) *image.RGBA {
 	fwd, back, w, h := turn(pg, deg)
 	return photo(pg, scanLook, w, h, fwd, back, flat(rgb{250, 250, 250}))
@@ -73,7 +71,6 @@ type shot struct {
 	H       [9]float64
 }
 
-// photographed is pg through cam over bg; the corners are where the camera puts the page's corners.
 func photographed(pg *page, lk look, cam camera, bg func(x, y int) rgb) shot {
 	H := cam.homography(pg)
 	T, inv := apply(H), apply(invert(H))
@@ -93,7 +90,6 @@ func (s shot) rectSize() (float64, float64) {
 	return math.Round(h * s.pg.w / s.pg.h), math.Round(h)
 }
 
-// flatTruth is the page as a crop should give it, at w by h.
 func flatTruth(pg *page, lk look, w, h int) *image.RGBA {
 	sx, sy := float64(w)/pg.w, float64(h)/pg.h
 	return photo(pg, lk, w, h, func(p Point) Point { return Point{p.X * sx, p.Y * sy} },
@@ -153,23 +149,23 @@ func percentileRef(g *image.Gray, p float64) float64 {
 
 func processCases() []any {
 	var cs []any
-	deskew := func(note, script string, vertical bool, deg float64, want obj) {
+	deskew := func(note, script string, vertical bool, deg, angle float64, lines string) {
 		pg := textPage(420, 560, script, 11, 32, vertical)
 		img := turnedScan(pg, deg)
-		w, h := canvas(float64(img.Rect.Dx()), float64(img.Rect.Dy()), want["angle"].(float64))
-		res := obj{"applied": true, "angle": near(want["angle"].(float64), 0.1), "confidence": within(0.3, 1), "lines": want["lines"]}
+		w, h := canvas(float64(img.Rect.Dx()), float64(img.Rect.Dy()), angle)
+		res := obj{"applied": true, "angle": near(angle, 0.1), "confidence": within(0.3, 1), "lines": lines}
 		cs = append(cs, item(note, pngB64(gray(img)), obj{"deskew": obj{}}, valid("png", pageResult(obj{
 			"deskew": res, "image": imageCheck("png", near(w, 2), near(h, 2)),
 		}))))
 	}
-	deskew("deskew: Latin scan turned 6.5°", "latin", false, 6.5, obj{"angle": 6.5, "lines": "horizontal"})
-	deskew("deskew: Latin scan turned −3.2°", "latin", false, -3.2, obj{"angle": -3.2, "lines": "horizontal"})
-	deskew("deskew: CJK scan turned 12°", "cjk", false, 12, obj{"angle": 12.0, "lines": "horizontal"})
-	deskew("deskew: Arabic scan turned −8°", "arabic", false, -8, obj{"angle": -8.0, "lines": "horizontal"})
-	deskew("deskew: Devanagari scan turned 25°", "devanagari", false, 25, obj{"angle": 25.0, "lines": "horizontal"})
-	deskew("deskew: Latin scan turned 40°", "latin", false, 40, obj{"angle": 40.0, "lines": "horizontal"})
-	deskew("deskew: vertical CJK columns turned 4°", "cjk", true, 4, obj{"angle": 4.0, "lines": "vertical"})
-	deskew("deskew: Latin page turned by a quarter and 3°", "latin", false, 93, obj{"angle": 3.0, "lines": "vertical"})
+	deskew("deskew: Latin scan turned 6.5°", "latin", false, 6.5, 6.5, "horizontal")
+	deskew("deskew: Latin scan turned −3.2°", "latin", false, -3.2, -3.2, "horizontal")
+	deskew("deskew: CJK scan turned 12°", "cjk", false, 12, 12.0, "horizontal")
+	deskew("deskew: Arabic scan turned −8°", "arabic", false, -8, -8.0, "horizontal")
+	deskew("deskew: Devanagari scan turned 25°", "devanagari", false, 25, 25.0, "horizontal")
+	deskew("deskew: Latin scan turned 40°", "latin", false, 40, 40.0, "horizontal")
+	deskew("deskew: vertical CJK columns turned 4°", "cjk", true, 4, 4.0, "vertical")
+	deskew("deskew: Latin page turned by a quarter and 3°", "latin", false, 93, 3.0, "vertical")
 
 	straight := textPage(420, 560, "latin", 11, 32, false)
 	cs = append(cs, item("deskew: a straight page is left alone (below min_angle)", pngB64(gray(scanOf(straight, scanLook))),
@@ -184,7 +180,6 @@ func processCases() []any {
 			"image":  imageCheck("png", exactly(420), exactly(560)),
 		}))))
 
-	// Perspective correction.
 	sh := photographed(photoPage(), photoLook, pinhole(28, -12, 6), wood(7))
 	noise(sh.img, 2, 11)
 	w, h := sh.rectSize()
@@ -212,7 +207,6 @@ func processCases() []any {
 		"image": imageCheck("png", exactly(420), exactly(560)),
 	}))))
 
-	// Binarisation against the ink of the page.
 	bin := textPage(420, 560, "latin", 18, 32, false)
 	mask := truthMask(bin)
 	evenScan := scanOf(bin, scanLook)
@@ -243,7 +237,6 @@ func processCases() []any {
 		"image":    withRef(imageCheck("png", exactly(420), exactly(560)), mask, "fmeasure", refMin("binarize: wolf on a faint, low-contrast page", mask)),
 	}))))
 	shadowed := look{paper: rgb{236, 232, 224}, ink: rgb{30, 30, 34}, light: func(p Point) float64 {
-		// A soft-edged shadow across the lower left of the page, as of a phone held over it.
 		d := (p.X + p.Y - 520) / 40
 		return 1 - 0.5/(1+math.Exp(-d))
 	}}
@@ -259,7 +252,6 @@ func processCases() []any {
 		"image": withRef(imageCheck("png", exactly(420), exactly(560)), scanOf(bin, normal), "psnr", 24),
 	}))))
 
-	// Denoising and contrast.
 	clean := scanOf(bin, scanLook)
 	specks := scanOf(bin, scanLook)
 	saltPepper(specks, 0.04, 25)
@@ -281,7 +273,6 @@ func processCases() []any {
 		"image": withRef(imageCheck("png", exactly(420), exactly(560)), reference("OpenCV", "enhance: clahe"), "psnr", 30),
 	}))))
 
-	// Quarter turns, output format, pages and problems.
 	g = gray(clean)
 	turned := image.NewGray(image.Rect(0, 0, 560, 420))
 	for y := range 560 {
@@ -307,8 +298,6 @@ func processCases() []any {
 	return cs
 }
 
-// hugePNG is a valid PNG of 60000 by 60000 white pixels compressed to a few kilobytes: its header is over the
-// default limits, so it is refused before decoding.
 func hugePNG() string {
 	var b bytes.Buffer
 	m := image.NewGray(image.Rect(0, 0, 8, 8))
@@ -377,8 +366,6 @@ func detectCases() []any {
 		"image": withRef(imageCheck("png", near(w, 0.03*w), near(h, 5)), flatTruth(s.pg, photoLook, int(w), int(h)), "psnr", 18),
 	})))
 	var turnedCorners [4]Point
-	// After a quarter turn clockwise a point (x, y) of the 480 by 640 photo is at (640 − y, x); the corners keep
-	// the page's own order.
 	for i, p := range s.corners {
 		turnedCorners[(i+1)%4] = Point{640 - p.Y, p.X}
 	}
@@ -448,9 +435,7 @@ func qualityCases() []any {
 		obj{"blur": low(0.35), "glare": low(0.01), "occlusion": low(0.05), "incomplete": near(out, 0.03)}, []any{"incomplete"})
 
 	shifted := &page{w: 420, h: 560}
-	for _, p := range textPage(520, 560, "latin", 11, 32, false).ink {
-		shifted.ink = append(shifted.ink, p)
-	}
+	shifted.ink = append(shifted.ink, textPage(520, 560, "latin", 11, 32, false).ink...)
 	assess("incomplete: a scan whose lines run off its right side", pngB64(gray(scanOf(shifted, scanLook))), "png", nil,
 		obj{"blur": low(0.35), "glare": low(0.001), "occlusion": low(0.01), "incomplete": within(0.3, 0.9)}, []any{"incomplete"})
 	return cs
@@ -458,7 +443,6 @@ func qualityCases() []any {
 
 func fmtF(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
 
-// outsideShare is the share of the perimeter of q outside the w by h image, measured on 4000 points per side.
 func outsideShare(q [4]Point, w, h float64) float64 {
 	var out, all float64
 	for k := range 4 {
@@ -479,9 +463,6 @@ func outsideShare(q [4]Point, w, h float64) float64 {
 	return out / all
 }
 
-
-// oracleF is the F-measure an oracle reaches on the input: each pixel is ink when its luma is nearer to the ink's
-// than to the paper's under the light at its place, which the generator knows.
 func oracleF(b64 string, lk look, mask *image.Gray) float64 {
 	b, _ := base64.StdEncoding.DecodeString(b64)
 	m, _, err := image.Decode(bytes.NewReader(b))
@@ -503,7 +484,6 @@ func oracleF(b64 string, lk look, mask *image.Gray) float64 {
 	return fmeasure(ink, mask)
 }
 
-// oracleMin expects a method without a reference implementation to come within margin of the oracle.
 func oracleMin(b64 string, lk look, mask *image.Gray, margin float64) float64 {
 	return round(oracleF(b64, lk, mask)-margin, 3)
 }
@@ -525,8 +505,6 @@ func fmeasure(got, mask *image.Gray) float64 {
 	return 2 * p * r / (p + r)
 }
 
-// refMin expects a binarisation to reach the F-measure of the worst reference in tests/sources on the case, less
-// 0.01.
 func refMin(note string, mask *image.Gray) float64 {
 	worst := 1.0
 	n := 0
@@ -552,7 +530,6 @@ type sourceFile struct {
 	} `json:"entries"`
 }
 
-// sources reads tests/sources/<name>.json, which bench/native/scan_parts.py export writes from the inputs here.
 func sources(name string) sourceFile {
 	b, err := os.ReadFile(filepath.Join("tests", "sources", strings.ToLower(name)+".json"))
 	if err != nil {
@@ -599,7 +576,6 @@ func decodePNG(b64 string) *image.Gray {
 	return g
 }
 
-// decodedGray is the gray image a JPEG in base64 decodes to, as the case's input is read.
 func decodedGray(b64 string) *image.Gray {
 	b, _ := base64.StdEncoding.DecodeString(b64)
 	m, err := jpeg.Decode(bytes.NewReader(b))

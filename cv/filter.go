@@ -15,7 +15,7 @@ func Median(ctx context.Context, m *image.RGBA, r int) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	var hist [3][256]uint32
-	k := uint32(2*r + 1)
+	k := uint32(2*r + 1) //nolint:gosec // r is at most 5 (contract/openapi.yaml, DenoiseStep)
 	half := k*k/2 + 1
 	for y := range h {
 		if err := check(ctx, y); err != nil {
@@ -83,7 +83,6 @@ func rgbOf(y, cb, cr float64) (uint8, uint8, uint8) {
 	return clamp8(y + 1.402*(cr-128)), clamp8(y - 0.344136*(cb-128) - 0.714136*(cr-128)), clamp8(y + 1.772*(cb-128))
 }
 
-// mapLuma replaces the luma of every pixel by lut(x, y, luma) and keeps its chroma.
 func mapLuma(ctx context.Context, m *image.RGBA, lut func(x, y int, v uint8) float64) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -108,7 +107,6 @@ func mapLuma(ctx context.Context, m *image.RGBA, lut func(x, y int, v uint8) flo
 	return out, nil
 }
 
-// Stretch maps the low and high percentiles of the luma linearly onto 0 and 255.
 func Stretch(ctx context.Context, m *image.RGBA, low, high float64) (*image.RGBA, error) {
 	g, err := GrayOf(ctx, m)
 	if err != nil {
@@ -205,7 +203,6 @@ func slide(p []uint8, off, n, s, r int, isMax bool, buf []uint8, q []int) {
 	}
 }
 
-// MinMax filters g in place with the max (isMax) or min over squares of side 2 r + 1, separably.
 func MinMax(g *Gray, r int, isMax bool) {
 	n := max(g.W, g.H)
 	buf := make([]uint8, n)
@@ -218,7 +215,6 @@ func MinMax(g *Gray, r int, isMax bool) {
 	}
 }
 
-// BoxBlur replaces each value by the mean over the square of side 2 r + 1 around it inside the plane.
 func BoxBlur(g *Gray, r int) {
 	n := max(g.W, g.H)
 	buf := make([]float64, n+1)

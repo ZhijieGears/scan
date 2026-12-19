@@ -29,9 +29,7 @@ type RequestError = imgops.RequestError
 
 type pageFunc func(i int, m *image.RGBA) error
 
-// source reads one input and calls each for every page asked for, decoded, oriented by its EXIF orientation,
-// laid on white and turned by rotate degrees clockwise. It returns the problems of the whole input; a page asked
-// for that the file does not have is reported to missing.
+// source reads one input and calls each for its pages (README.md, 像素从哪来).
 func source(ctx context.Context, b64 string, l imgops.Limits, pages []int, rotate int, each pageFunc, missing func(i int, p gen.ValueProblem)) (gen.OptInputFormat, []gen.ValueProblem, error) {
 	s, p := imgops.Load(ctx, b64, imgops.Env{Limits: l})
 	if err := ctx.Err(); err != nil {
@@ -76,7 +74,6 @@ func source(ctx context.Context, b64 string, l imgops.Limits, pages []int, rotat
 
 var white = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 
-// sizeProblem is the image Gear's check of an output's size against the limits.
 func sizeProblem(l imgops.Limits, w, h int) []gen.ValueProblem {
 	if p := l.Size(w, h); p != nil {
 		return []gen.ValueProblem{gen.ValueProblem(p.Value)}
@@ -102,7 +99,6 @@ func outputOf(o gen.OptOutput) output {
 	return out
 }
 
-// encode writes m in the output format, keeping the source's ICC profile where the format holds one.
 func encode(m *image.RGBA, o output) (gen.OutImage, []gen.ValueProblem, error) {
 	b, p, err := imgops.Encode([]*image.RGBA{m}, imgops.Out{Format: o.format, Quality: o.quality, Lossless: o.lossless, Background: white})
 	if err != nil {

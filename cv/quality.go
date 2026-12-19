@@ -69,8 +69,7 @@ func BlurEffect(g *Gray) float64 {
 	return worst
 }
 
-// sobel is the derivative along axis (0: rows, 1: columns) smoothed by [1 2 1] across it, at (x, y), reading
-// outside the plane by reflection.
+// sobel is scikit-image 0.26 filters.sobel along one axis (0: rows, 1: columns), reflecting at the edges.
 func sobel(p []float64, w, h, x, y, axis int) float64 {
 	at := func(xx, yy int) float64 { return p[reflect(yy, h)*w+reflect(xx, w)] }
 	if axis == 0 {
@@ -101,7 +100,6 @@ func LaplacianVariance(g *Gray) float64 {
 	return sq/n - m*m
 }
 
-// paperLevel is the median luma of the pixels above the Otsu threshold: the paper.
 func paperLevel(g *Gray) int {
 	hist := g.Histogram()
 	t := Otsu(&hist)
@@ -119,8 +117,6 @@ func paperLevel(g *Gray) int {
 	return 255
 }
 
-// components labels the 4-connected regions of mask and calls each with its pixel count and whether it touches
-// the frame of margin pixels around the plane's edge.
 func components(mask []bool, w, h, margin int, each func(n int, edge bool, pixels []int)) {
 	seen := make([]bool, len(mask))
 	var stack, pix []int

@@ -7,7 +7,6 @@ import (
 )
 
 type Skew struct {
-	// Angle of the text lines, counter-clockwise on the screen, in degrees.
 	Angle      float64
 	Confidence float64
 	Vertical   bool
@@ -43,8 +42,6 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 	score := func(deg float64, vertical bool) float64 {
 		t := deg * math.Pi / 180
 		s, c := float32(math.Sin(t)), float32(math.Cos(t))
-		// Lines at angle t (counter-clockwise, y down) keep x sin t + y cos t fixed along them; vertical lines
-		// turned by t keep x cos t − y sin t fixed.
 		a, b := s, c
 		if vertical {
 			a, b = c, -s
@@ -53,9 +50,7 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 		cx, cy := float32(g.W)/2, float32(g.H)/2
 		clear(bins)
 		for i := range xs {
-			// Each point is shared between the two nearest bins, and the profile is smoothed over three bins:
-			// on a pixel grid the projected positions fall on lattices (spacing 1/√2 at 45°) that would
-			// otherwise give every angle near 0° and 45° a sharp but false profile.
+			// Shared bins and a smoothed profile (README.md, 算法: 纠偏).
 			v := a*(xs[i]-cx) + b*(ys[i]-cy) + off
 			j := int(v)
 			f := float64(v - float32(j))
