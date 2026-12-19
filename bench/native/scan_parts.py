@@ -32,6 +32,7 @@ VERSIONS = {
     "OpenCV": cv2.__version__,
     "doxa": "doxapy 0.9.9",
     "scikit-image": skimage.__version__,
+    "Leptonica": "1.87.0",
 }
 RUNTIME = f"CPython {sys.version.split()[0]}, numpy {np.__version__}, Pillow 13.0.0"
 
@@ -89,10 +90,46 @@ def binarizers(note, g, params):
     return out
 
 
+def leptonica_export(cs):
+    """Leptonica's angles for the deskew cases and its normalised page for the shadow case, from the C program."""
+    import subprocess
+    import tempfile
+
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "scan-bench-leptonica")
+    here = os.path.dirname(os.path.abspath(__file__))
+    subprocess.run([os.path.join(here, "leptonica", "build.sh"), cache], check=True, stdout=sys.stderr)
+    out = []
+    env = dict(os.environ, GEARBENCH_COUNT="0")
+    for c in cs:
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "in.pnm")
+            if c["note"].startswith("deskew:"):
+                Image.fromarray(gray(c)).save(path, "PPM")
+                r = subprocess.run([os.path.join(cache, "scan_lept"), "deskew", d, path], check=True, capture_output=True, text=True, env=env).stdout.split()
+                out.append({"case": c["note"], "angle": None if r[2] != "ok" else round(float(r[3]), 4)})
+            else:
+                Image.fromarray(rgb(c)).save(path, "PPM")
+                subprocess.run([os.path.join(cache, "scan_lept"), "shadow", d, path], check=True, capture_output=True, env=env)
+                out.append({"case": c["note"], "image": png(np.array(Image.open(os.path.join(d, "0.pnm")).convert("L")))})
+    return out
+
+
 def export(tests, out_dir):
-    entries = {"OpenCV": [], "doxa": [], "scikit-image": []}
+    entries = {"OpenCV": [], "doxa": [], "scikit-image": [], "Leptonica": []}
+    lept = []
     for c in cases(tests, "process"):
         note, params = c["note"], c.get("params", {})
+        if not note.startswith(("deskew:", "shadow: ", "crop: ", "binarize:", "denoise:", "enhance: clahe")):
+            continue
+        c = dict(c, pixels=rgb(c))
+        if note.startswith("deskew:") or note.startswith("shadow: "):
+            lept.append(c)
+        if note in ("crop: perspective from the corners given", "crop: the size given replaces the size found"):
+            spec = c["pages"][0]["image"]
+            w = round(spec["width"]["near"] if "near" in spec["width"] else spec["width"]["min"])
+            h = round(spec["height"]["near"] if "near" in spec["height"] else spec["height"]["min"])
+            q = np.array([[p["x"], p["y"]] for p in params["crop"]["corners"]], np.float32)
+            entries["OpenCV"].append({"case": note, "image": png(cv2.cvtColor(r_warp_cv((rgb(c), q, w, h)), cv2.COLOR_RGB2GRAY))})
         if note.startswith("binarize:"):
             for name, a in binarizers(note, gray(c), params).items():
                 entries[name].append({"case": note, "image": png(a)})
@@ -104,16 +141,21 @@ def export(tests, out_dir):
             clahe = cv2.createCLAHE(clipLimit=e.get("clip_limit", 2.0), tileGridSize=(e.get("tiles", 8), e.get("tiles", 8)))
             entries["OpenCV"].append({"case": note, "image": png(clahe.apply(gray(c)))})
     for c in cases(tests, "assessQuality"):
-        if c["value"] and c["note"].startswith(("a sharp scan", "a scan blurred", "blur:")):
+        if "value" in c:
+            c = dict(c, pixels=rgb(c))
+        if c.get("value") and c["note"].startswith(("a sharp scan", "a scan blurred", "blur:")):
             entries["scikit-image"].append({"case": c["note"], "blur_effect": round(float(measure.blur_effect(gray(c).astype(np.float64) / 255)), 6)})
+    entries["Leptonica"] = leptonica_export(lept)
     settings = {
-        "OpenCV": "threshold with THRESH_OTSU; medianBlur; createCLAHE(clipLimit, tileGridSize) on the luma; one thread",
+        "Leptonica": "bench/native/leptonica/scan_lept.c: pixConvertTo1(160) and pixFindSkewSweepAndSearch (±45°, reductions 2 and 1); pixBackgroundNorm with its default tiles and thresholds, background 255",
+        "OpenCV": "threshold with THRESH_OTSU; medianBlur; createCLAHE(clipLimit, tileGridSize) on the luma; getPerspectiveTransform and warpPerspective (INTER_LINEAR, white border) to the case's size, as luma; one thread",
         "doxa": "Binarization OTSU, SAUVOLA (window, k), WOLF (window, k) on the luma",
         "scikit-image": "threshold_otsu, threshold_sauvola (window_size, k, r=128) on the luma, ink at or below the threshold; measure.blur_effect (h_size 11) on the luma in [0, 1]",
     }
     os.makedirs(out_dir, exist_ok=True)
     for name, es in entries.items():
-        doc = {"reference": {"name": name, "version": VERSIONS[name], "runtime": RUNTIME, "settings": settings[name]}, "entries": es}
+        runtime = "C, gcc 15.2.0 -O2, static (bench/native/leptonica/build.sh)" if name == "Leptonica" else RUNTIME
+        doc = {"reference": {"name": name, "version": VERSIONS[name], "runtime": runtime, "settings": settings[name]}, "entries": es}
         with open(os.path.join(out_dir, name.lower() + ".json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=1, ensure_ascii=False)
             f.write("\n")

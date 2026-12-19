@@ -63,13 +63,32 @@
 
 ## 候选与选择
 
+**结论：十一个部分都选自己写的 Go**（各项读数、候选与理由在 `candidates.yaml`；读数是 `bench/results/2026-12-19-2a7c8da` 的两轮中位数，性能电源模式，别的程序约占 0.1 核）。
+
+| 部分 | 自己写 | 进程内最快的别的形态 | 原生最快（参照） |
+| --- | --- | --- | --- |
+| 纠偏 | 13.0 ms | Leptonica@wasm 21.8 ms | Leptonica 11.2 ms |
+| 透视矫正 | 23.1 ms | OpenCV@wasm 46.4 ms | OpenCV 5.0 ms |
+| 去噪 | 51.5 ms | OpenCV@wasm 25.2 ms（常驻多约 100 MB，模块 7.8 MB） | OpenCV 1.7 ms |
+| 增强 | 21.5 ms | OpenCV@wasm 33.1 ms | OpenCV 12.2 ms |
+| 二值化 | 13.4 ms | doxa@wasm 31.5 ms | doxa 6.5 ms |
+| 去阴影 | 56.0 ms | Leptonica@wasm 100.8 ms | Leptonica 30.3 ms |
+| 模糊判定 | 10.3 ms | —（scikit-image 18.6 ms，Python） | — |
+
+- 每个值是一个用例的耗时，用例里有一张约 850 万到 1200 万像素的大图（`bench/inputs`），所以读数大致是“一页 A4 300 dpi 或一张 1200 万像素照片”的量级。
+- **为什么不要原生的 C/C++**：Go 的 Gear 在 launchpad 的主程序里跑，原生的 C/C++ 只能经 cgo（每个 launchpad 的构建都要带 C 工具链、按平台交叉编译）或单独的进程；一页省几十毫秒，比 OCR 与文档流程里别的步骤小得多，不值得。原生读数留作参照：将来某个项目改成 C 构建时能省多少。
+- **为什么去噪也不用 OpenCV@wasm**：它一页约省 26 ms，但要带 7.8 MB 的模块，每个实例常驻多约 100 MB（自己写的约 0.06 MB）。
+- **什么时候再看**：某个项目大量去噪（每秒几十页以上）或整条流水线要压到每页几十毫秒时，比 OpenCV@wasm 与 cgo；Go 有了 SIMD 内建函数时重写 3×3 中值与二值化；Leptonica、doxa、OpenCV 发了新版本时，用 `bench/adapt/*/wasm/build.sh` 重编再比。
+- 页面边缘检测、反光判定、遮挡判定、不完整判定只有自己写的过得了用例，适配已定，不测（页面边缘检测的候选 OpenCV 常用写法 10/17、aktujo-scan 与 scanic 6/17，DocAligner 的权重没有许可）。
+- 加载：这个 Gear 没有加载单位，全部加载约 0.1 ms（`candidates.yaml` 的 `load`）。
+
 用 devkit 的 `gearbench` 量（用法与 `bench/` 的约定见 devkit 的 README），原始输出在 `bench/results/`；报“可以测了”之前跑 `gearbench -check <部分名>…`。`bench/` 的分工：
 
 - `bench/cases`：每个部分的用例，从 `tests/cases/` 选，另加在 bench 里生成的大图（`bench/inputs`）。
 - `bench/adapt/<候选>`：每个候选的 `Prepare`（解码、建选项，在计时之外）与 `Run`（计时）。
 - `bench/compare/parts.go`：每个部分的候选与 `Check`（像素与角度比不了逐字节，按用例的容差判）。
 - `bench/footprint/<程序>`：一行 `measure.Run`，量常驻内存；没通过适配的候选没有程序、不计时，只跑正确性测试。
-- 交付形态（gears.md 2.3 节第二步）：领先的原生候选编成 wasm32-wasip1，经 gearkit 的 wasmpool 在进程内跑，候选名 `<名字>@wasm`：`bench/adapt/leptonica`、`bench/adapt/doxa`、`bench/adapt/opencv`，各带 `.wasm` 与 `wasm/build.sh`（钉住源码与 wasi-sdk 34 的 sha256；OpenCV 的还要 cmake 4.2.1，经 `uv tool run`）。
+- 交付形态（gears.md 2.3 节第二步）：领先的原生候选编成 wasm32-wasip1，经 gearkit 的 wasmpool 在进程内跑，候选名 `<名字>@wasm`：`bench/adapt/leptonica`、`bench/adapt/doxa`、`bench/adapt/opencv`，各带 `.wasm` 与 `wasm/build.sh`（钉住源码与 wasi-sdk 34 的 sha256；OpenCV 的还要 cmake 4.2.1，经 `uv tool run`）。它们只在 `bench/` 这个单独的模块里，Gear 的程序不带它们。
 - 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）；Leptonica 1.87.0 由 `bench/native/leptonica/build.sh` 按钉住的 sha256 下载、静态编译，连同 C 计时程序 `scan_lept.c`，放在 `~/.cache/scan-bench-leptonica`，所以跑 bench 要 C 编译器；Rust 的候选（imageproc、aktujo-scan、leptonica-rs）在 `bench/native/rust`（`Cargo.lock` 钉住，`cargo build --locked`），同一个程序也编得成 wasm32-wasip1；scanic 在 `bench/native/scanic`（Node.js，`package-lock.json` 钉住，`npm ci`；Node 里没有 canvas，用 @napi-rs/canvas 代替）。
 
 ## 版本

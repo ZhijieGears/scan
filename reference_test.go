@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	gearkit "github.com/ZhijieGears/gearkit/go"
@@ -96,4 +98,128 @@ func processed(t *testing.T, s *httptest.Server, c map[string]any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+type sourceEntries struct {
+	Entries []struct {
+		Case  string   `json:"case"`
+		Image string   `json:"image"`
+		Angle *float64 `json:"angle"`
+	} `json:"entries"`
+}
+
+func readSource(t *testing.T, name string) sourceEntries {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("tests", "sources", name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s sourceEntries
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func casesByNote(t *testing.T, op string) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for _, c := range readCases(t, filepath.Join("tests", "cases", op+".json")).Cases {
+		out[fmt.Sprint(c["note"])] = c
+	}
+	return out
+}
+
+// The skew the Gear measures on every deskew case is within 0.1° of Leptonica 1.87.0's (tests/sources/leptonica.json);
+// on the blank page neither finds one.
+func TestDeskewAgreesWithLeptonica(t *testing.T) {
+	cs := casesByNote(t, "process")
+	s := serverWith(t, dataDir(t), gearkit.Config{})
+	for _, e := range readSource(t, "leptonica").Entries {
+		if !strings.HasPrefix(e.Case, "deskew:") {
+			continue
+		}
+		code, _, body, err := post(s.URL+"/process", map[string]any{"images": []any{cs[e.Case]["value"]}, "deskew": map[string]any{}})
+		var res struct {
+			Results []struct {
+				Pages []struct {
+					Deskew struct {
+						Angle      float64 `json:"angle"`
+						Confidence float64 `json:"confidence"`
+					} `json:"deskew"`
+				} `json:"pages"`
+			} `json:"results"`
+		}
+		if err != nil || code != http.StatusOK || json.Unmarshal(body, &res) != nil || len(res.Results) != 1 || len(res.Results[0].Pages) != 1 {
+			t.Fatalf("%s: %d %s %v", e.Case, code, body, err)
+		}
+		d := res.Results[0].Pages[0].Deskew
+		if e.Angle == nil {
+			if d.Confidence != 0 {
+				t.Errorf("%s: Leptonica finds no skew, the Gear %v", e.Case, d)
+			}
+			continue
+		}
+		if math.Abs(d.Angle-*e.Angle) > 0.1 {
+			t.Errorf("%s: %.3f°, Leptonica %.3f°", e.Case, d.Angle, *e.Angle)
+		}
+	}
+}
+
+// The perspective correction of the corners given agrees with OpenCV 5.1's warpPerspective to the same size
+// (tests/sources/opencv.json): at least 30 dB. OpenCV puts the corners on pixel centres, the Gear on pixel corners
+// (contract/openapi.yaml, info), half a pixel apart; on the case shrunk to 210 by 297 that alone costs about 33 dB.
+func TestRectifyAgreesWithOpenCV(t *testing.T) {
+	cs := casesByNote(t, "process")
+	s := serverWith(t, dataDir(t), gearkit.Config{})
+	n := 0
+	for _, e := range readSource(t, "opencv").Entries {
+		if !strings.HasPrefix(e.Case, "crop: ") {
+			continue
+		}
+		n++
+		got, err := scancheck.Decode(processed(t, s, cs[e.Case]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rb, _ := base64.StdEncoding.DecodeString(e.Image)
+		ref, err := png.Decode(bytes.NewReader(rb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, err := scancheck.Metric("psnr", got, ref); err != nil || v < 30 {
+			t.Errorf("%s: %.1f dB against OpenCV %v", e.Case, v, err)
+		}
+	}
+	if n == 0 {
+		t.Error("no OpenCV output for a crop case")
+	}
+}
+
+// Leptonica 1.87.0's background normalisation (tests/sources/leptonica.json) meets the shadow case's own check
+// against the page without its shadow, as the Gear's does: the case asks what the method gives.
+func TestShadowReferenceMeetsTheCase(t *testing.T) {
+	cs := casesByNote(t, "process")
+	for _, e := range readSource(t, "leptonica").Entries {
+		if e.Image == "" {
+			continue
+		}
+		pages, _ := cs[e.Case]["pages"].([]any)
+		pg, _ := pages[0].(map[string]any)
+		spec, _ := pg["image"].(map[string]any)
+		rb, _ := base64.StdEncoding.DecodeString(e.Image)
+		got, err := png.Decode(bytes.NewReader(rb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tb, _ := base64.StdEncoding.DecodeString(fmt.Sprint(spec["ref"]))
+		truth, err := png.Decode(bytes.NewReader(tb))
+		if err != nil {
+			t.Fatal(err)
+		}
+		min, _ := scancheck.Num(spec["min"])
+		if v, err := scancheck.Metric(fmt.Sprint(spec["metric"]), got, truth); err != nil || v < min {
+			t.Errorf("%s: Leptonica %.1f, the case asks %v", e.Case, v, min)
+		}
+	}
 }
