@@ -184,6 +184,15 @@ func Paper(m *image.RGBA) [3]uint8 {
 	return [3]uint8{clamp8(s[0] / n), clamp8(s[1] / n), clamp8(s[2] / n)}
 }
 
+func Fill(m *image.RGBA, g *Gray) {
+	for y := range g.H {
+		row := m.Pix[y*m.Stride : y*m.Stride+4*g.W]
+		for x, v := range g.Pix[y*g.W : (y+1)*g.W] {
+			row[4*x], row[4*x+1], row[4*x+2], row[4*x+3] = v, v, v, 0xFF
+		}
+	}
+}
+
 func RGBAOf(g *Gray) *image.RGBA {
 	out := image.NewRGBA(image.Rect(0, 0, g.W, g.H))
 	for i, v := range g.Pix {

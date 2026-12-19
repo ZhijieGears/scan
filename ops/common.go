@@ -17,7 +17,7 @@ import (
 	"github.com/ZhijieGears/scan/gen"
 )
 
-// DefaultLimits are the image Gear's, but for pixels: 50000000 keeps a 48-megapixel photo and about 600 MB per page
+// DefaultLimits are the image Gear's, but for pixels: 50000000 keeps a 48-megapixel photo and about 500 MB per page
 // (contract/openapi.yaml, info).
 func DefaultLimits() imgops.Limits {
 	l := imgops.DefaultLimits()

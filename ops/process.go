@@ -102,7 +102,7 @@ func processPage(ctx context.Context, req *gen.ProcessRequest, m *image.RGBA, l 
 	var err error
 	if s, ok := req.Shadow.Get(); ok {
 		win := s.Window.Or(max(15, int(math.Round(0.04*float64(min(m.Rect.Dx(), m.Rect.Dy()))))))
-		if m, err = cv.Background(ctx, m, win); err != nil {
+		if m, err = cv.Background(ctx, m, m, win); err != nil {
 			return pg, err
 		}
 	}
@@ -113,9 +113,9 @@ func processPage(ctx context.Context, req *gen.ProcessRequest, m *image.RGBA, l 
 	}
 	if e, ok := req.Enhance.Get(); ok {
 		if e.Method.Or(gen.EnhanceStepMethodStretch) == gen.EnhanceStepMethodClahe {
-			m, err = cv.CLAHE(ctx, m, e.Tiles.Or(DefaultTiles), e.ClipLimit.Or(DefaultClip))
+			m, err = cv.CLAHE(ctx, m, m, e.Tiles.Or(DefaultTiles), e.ClipLimit.Or(DefaultClip))
 		} else {
-			m, err = cv.Stretch(ctx, m, e.Low.Or(DefaultLow), e.High.Or(DefaultHigh))
+			m, err = cv.Stretch(ctx, m, m, e.Low.Or(DefaultLow), e.High.Or(DefaultHigh))
 		}
 		if err != nil {
 			return pg, err
@@ -199,5 +199,6 @@ func binarize(ctx context.Context, m *image.RGBA, b gen.BinarizeStep) (*image.RG
 		}
 		rep.Window, rep.K = gen.NewOptInt(win), gen.NewOptFloat64(k)
 	}
-	return cv.RGBAOf(out), rep, nil
+	cv.Fill(m, out)
+	return m, rep, nil
 }

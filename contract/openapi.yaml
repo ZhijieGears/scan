@@ -17,8 +17,9 @@ info:
     checked against the limits before its pixels are decoded, from the sizes its header declares: limits.file_bytes
     (default 52428800), limits.pixels (default 50000000, each page and each output; a 48-megapixel photo fits),
     limits.side (default 65535) and limits.pages (default 100). They are set by the Gear's configuration (gear.yaml
-    config limits) and cannot be raised by a request. A page needs about 12 bytes of memory per pixel while it is
-    processed, so the default limit keeps one page under about 600 MB; pages are processed one at a time.
+    config limits) and cannot be raised by a request. A page holds about 10 bytes of live memory per pixel while it
+    is processed (two RGBA copies, a gray plane and the decoder's buffers), so the default limit keeps one page under
+    about 500 MB of live objects; pages are processed one at a time.
 
     Coordinates are in pixels of the image a step receives, x to the right and y down from the top-left corner of the
     top-left pixel (a pixel's centre is at +0.5). A quadrilateral lists its corners as the page shows them: top

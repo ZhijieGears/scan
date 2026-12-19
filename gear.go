@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -54,7 +55,9 @@ func parseLimits(raw json.RawMessage) (imgops.Limits, error) {
 	if len(raw) == 0 {
 		return l, nil
 	}
-	if err := json.Unmarshal(raw, &l); err != nil {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&l); err != nil {
 		return l, errors.New("config limits: " + err.Error())
 	}
 	if l.FileBytes < 1 || l.Pixels < 1 || l.Side < 1 || l.Pages < 1 {

@@ -235,7 +235,7 @@ func abs(v int) int {
 // strip is ink along more than 90 % of it is taken for a dark frame (a scanner's lid) and skipped.
 func CutContent(ctx context.Context, m *image.RGBA) (float64, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
-	n, err := Background(ctx, m, max(15, int(math.Round(0.04*float64(min(w, h))))))
+	n, err := Background(ctx, nil, m, max(15, int(math.Round(0.04*float64(min(w, h))))))
 	if err != nil {
 		return 0, err
 	}

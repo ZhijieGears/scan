@@ -83,9 +83,9 @@ func rgbOf(y, cb, cr float64) (uint8, uint8, uint8) {
 	return clamp8(y + 1.402*(cr-128)), clamp8(y - 0.344136*(cb-128) - 0.714136*(cr-128)), clamp8(y + 1.772*(cb-128))
 }
 
-func mapLuma(ctx context.Context, m *image.RGBA, lut func(x, y int, v uint8) float64) (*image.RGBA, error) {
+func mapLuma(ctx context.Context, dst, m *image.RGBA, lut func(x, y int, v uint8) float64) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	out := orNew(dst, w, h)
 	for y := range h {
 		if err := check(ctx, y); err != nil {
 			return nil, err
@@ -107,39 +107,66 @@ func mapLuma(ctx context.Context, m *image.RGBA, lut func(x, y int, v uint8) flo
 	return out, nil
 }
 
-func Stretch(ctx context.Context, m *image.RGBA, low, high float64) (*image.RGBA, error) {
-	g, err := GrayOf(ctx, m)
+// Stretch, CLAHE and Background write into dst, which may be m itself (a page is processed in place to keep its
+// memory at README.md's 上限、内存与时间), or a new image when dst is nil.
+func Stretch(ctx context.Context, dst, m *image.RGBA, low, high float64) (*image.RGBA, error) {
+	hist, err := lumaHistogram(ctx, m)
 	if err != nil {
 		return nil, err
 	}
-	hist := g.Histogram()
 	lo, hi := float64(Percentile(&hist, low)), float64(Percentile(&hist, high))
 	if hi <= lo {
-		return m, nil
+		if dst == nil || dst == m {
+			return m, nil
+		}
+		copy(dst.Pix, m.Pix)
+		return dst, nil
 	}
-	return mapLuma(ctx, m, func(_, _ int, v uint8) float64 { return (float64(v) - lo) * 255 / (hi - lo) })
+	return mapLuma(ctx, dst, m, func(_, _ int, v uint8) float64 { return (float64(v) - lo) * 255 / (hi - lo) })
+}
+
+func orNew(dst *image.RGBA, w, h int) *image.RGBA {
+	if dst != nil {
+		return dst
+	}
+	return image.NewRGBA(image.Rect(0, 0, w, h))
+}
+
+func lumaHistogram(ctx context.Context, m *image.RGBA) ([256]int, error) {
+	var hist [256]int
+	w, h := m.Rect.Dx(), m.Rect.Dy()
+	for y := range h {
+		if err := check(ctx, y); err != nil {
+			return hist, err
+		}
+		row := m.Pix[y*m.Stride : y*m.Stride+4*w]
+		for x := range w {
+			hist[luma(row[4*x], row[4*x+1], row[4*x+2])]++
+		}
+	}
+	return hist, nil
 }
 
 // CLAHE equalises the luma by tiles with clipped histograms (Zuiderveld, "Contrast limited adaptive histogram
 // equalization", Graphics Gems IV (1994)): each tile's histogram is clipped at clip times its mean bin, the excess
 // spread evenly over all bins, and a pixel's level is the bilinear blend of the mappings of the four tiles whose
 // centres surround it (the nearest ones at the edges).
-func CLAHE(ctx context.Context, m *image.RGBA, tiles int, clip float64) (*image.RGBA, error) {
-	g, err := GrayOf(ctx, m)
-	if err != nil {
-		return nil, err
-	}
-	w, h := g.W, g.H
+func CLAHE(ctx context.Context, dst, m *image.RGBA, tiles int, clip float64) (*image.RGBA, error) {
+	w, h := m.Rect.Dx(), m.Rect.Dy()
 	tx, ty := min(tiles, w), min(tiles, h)
 	luts := make([][256]float64, tx*ty)
 	for j := range ty {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		for i := range tx {
 			x0, x1 := i*w/tx, (i+1)*w/tx
 			y0, y1 := j*h/ty, (j+1)*h/ty
 			var hist [256]float64
 			for y := y0; y < y1; y++ {
-				for _, v := range g.Pix[y*w+x0 : y*w+x1] {
-					hist[v]++
+				row := m.Pix[y*m.Stride+4*x0 : y*m.Stride+4*x1]
+				for x := 0; x < len(row); x += 4 {
+					hist[luma(row[x], row[x+1], row[x+2])]++
 				}
 			}
 			n := float64((x1 - x0) * (y1 - y0))
@@ -160,7 +187,7 @@ func CLAHE(ctx context.Context, m *image.RGBA, tiles int, clip float64) (*image.
 		}
 	}
 	tw, th := float64(w)/float64(tx), float64(h)/float64(ty)
-	return mapLuma(ctx, m, func(x, y int, v uint8) float64 {
+	return mapLuma(ctx, dst, m, func(x, y int, v uint8) float64 {
 		fx := (float64(x)+0.5)/tw - 0.5
 		fy := (float64(y)+0.5)/th - 0.5
 		i0, j0 := int(math.Floor(fx)), int(math.Floor(fy))
@@ -240,7 +267,7 @@ func BoxBlur(g *Gray, r int) {
 // (https://github.com/DanBloomberg/leptonica/blob/1.85.0/src/adaptmap.c): the paper is estimated on m scaled down
 // by f, by a closing of side win/f (a max then a min filter) that removes ink narrower than win, smoothed by a box of
 // the same side; each pixel is divided by the estimate at its place, read bilinearly, and scaled to 255.
-func Background(ctx context.Context, m *image.RGBA, win int) (*image.RGBA, error) {
+func Background(ctx context.Context, dst, m *image.RGBA, win int) (*image.RGBA, error) {
 	w, h := m.Rect.Dx(), m.Rect.Dy()
 	f := min(8, max(1, win/15))
 	small, err := ShrinkRGBA(ctx, m, f)
@@ -265,7 +292,7 @@ func Background(ctx context.Context, m *image.RGBA, win int) (*image.RGBA, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	out := orNew(dst, w, h)
 	ff := float64(f)
 	for y := range h {
 		if err := check(ctx, y); err != nil {
