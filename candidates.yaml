@@ -1,6 +1,191 @@
 # The record of launchpad gears/README.md section 2.3, in the fields of devkit's README (candidates.yaml).
 lang: go
 functions:
-  "扫描件处理：纠偏、透视矫正、去噪、增强、二值化、去阴影": []
-  "拍照文档的边缘检测与裁切": []
-  "文档图像质量判定：模糊、反光、遮挡、不完整": []
+  "扫描件处理：纠偏、透视矫正、去噪、增强、二值化、去阴影":
+    - part: 纠偏
+      status: 进行中
+      note: 测出文字行的倾角（±45°，横排与竖排都认，任何按行排的文字）并转回。比较的是测角：每个候选在同一批页面上给出角度，与已知的转角差 0.1° 以内算对（不报行的方向的候选按 90° 取模比）；用例是 tests/make 渲染的拉丁、中日韩、阿拉伯、天城文与竖排页面，加 bench 里放大的约 900 万像素的一页
+      refs: [{title: "Postl, Detection of linear oblique structures and skew scan in digitized documents, ICPR (1986)"}, {title: "Bloomberg, Kopec, Dasari, Measuring document image skew and orientation, SPIE 2422 (1995)"}, {title: Leptonica skew.c（pixFindSkewSweepAndSearch）, url: https://github.com/DanBloomberg/leptonica/blob/master/src/skew.c}]
+      search:
+        standard: none
+        complete: [Leptonica, deskew]
+        used: [Leptonica, deskew, Tesseract]
+        best: {go: none, rust: [aktujo-scan], c_cpp: [Leptonica, ImageMagick], python: [deskew, jdeskew], java: none, javascript: none}
+        new: [jdeskew, aktujo-scan, Crystalix007/deskew]
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 11/11, note: 投影轮廓，1° 粗扫再 0.05° 细扫，取 1% 以内平台的中点；同时给出行的方向}
+        - {name: deskew, project: https://github.com/sbrunner/deskew, version: 1.6.1, lang: python, license: MIT, fit: {extras: none, released: "2026-06-03", commits: 159, license_use: blueprint, deploy: Python 包（依赖 scikit-image 的 Canny 与 Hough）；Gear 是 Go，只能单独起一个 Python 服务, vulns: none}, cases: 11/11, note: "determine_skew(min_deviation=0.1)：默认的 1.0 只到整度，过不了 6.5° 与 −3.2°；不报行的方向"}
+        - {name: jdeskew, project: https://github.com/phamquiluan/jdeskew, version: 0.4.2, lang: python, license: MIT, fit: {extras: none, released: "2026-10-05", commits: 13, license_use: blueprint, deploy: Python 包（频域）, vulns: none}, cases: 1/11, why: "get_angle(angle_max=45) 11 个用例只过 1 个：偏差 0.1°–0.4°，25° 与 40° 测成 0.2° 与 10.4°（频域的峰被文字的网格带偏）"}
+        - {name: Leptonica, project: https://github.com/DanBloomberg/leptonica, version: 1.87.0, lang: c, license: BSD-2-Clause, roles: [blueprint], fit: {extras: 二值图上的剪切扫描（很快）、页面方向（pixOrientDetect，只对拉丁字母）, released: "2025-12-24", commits: 279, license_use: project, deploy: C 库；Gear 里经 cgo 或编成 WASM, vulns: none}, why: 自己的实现照它的差分平方和与粗扫细扫；还没有它的 C 计时程序（要从源码编 Leptonica 1.87.0），下一轮补上原生读数}
+        - {name: ImageMagick, project: https://github.com/ImageMagick/ImageMagick, version: 7.1.2-38, lang: c, license: ImageMagick, fit: {extras: 几百种格式与操作, released: "2026-12-13", commits: 2210, license_use: project, deploy: 外部命令或 C 库（MagickWand），带几十个编解码器, vulns: none}, why: "-deskew 只做一种 Radon 变换的测角，为它带上整套 ImageMagick（OSV 里 Debian 的 imagemagick 有 907 条历史漏洞记录，攻击面在它的编解码器）部署成本明显不相称"}
+        - {name: Tesseract, project: https://github.com/tesseract-ocr/tesseract, version: 5.5.5, lang: c, license: Apache-2.0, fit: {extras: 文字识别；OSD 测 90° 的倍数的方向与文字种类, released: "2026-11-26", commits: 406, license_use: project, deploy: C++ 程序与 osd.traineddata, vulns: none}, why: 它的倾角来自 Leptonica（同源），OSD 只给 90° 的倍数，属于读文字的 OCR Gear；契约把转 90° 与 180° 留给 rotate}
+        - {name: aktujo-scan, project: https://crates.io/crates/aktujo-scan, version: 0.4.1, lang: rust, license: MIT, fit: {extras: 裁切、灰度、黑白、合成 PDF, released: "2026-11-19", commits: none, license_use: project, deploy: Rust 库；交付要编成 WASM, vulns: none}, why: "2026-11 才出现、下载 455 次，是一个应用（aktujo）的附带库，没有测角精度的说明与测试；同一做法（投影轮廓）由 Leptonica 与自己的实现代表"}
+        - {name: Crystalix007/deskew, project: https://github.com/Crystalix007/deskew, version: none, lang: go, license: none, fit: {extras: none, released: none, commits: 0, license_use: none, deploy: Go 命令，经 cgo 调 Leptonica, vulns: none}, why: 没有许可证，只是经 cgo 包了 Leptonica 的 pixDeskew}
+    - part: 透视矫正
+      status: 进行中
+      note: 按四个角的单应把四边形映成矩形，双线性采样（矩形的尺寸由 Zhang 与 He 的透视恢复定，所有候选用同一个尺寸）。比较时各候选矫正同一张已知针孔相机拍的照片与放大到 1200 万像素的同一张，与真值的平面页面比 PSNR（用例的下限）
+      refs: [{title: "Hartley, Zisserman, Multiple View Geometry in Computer Vision, 2nd ed. (2004), section 4.1"}, {title: "Zhang, He, Whiteboard scanning and image enhancement, Digital Signal Processing 17 (2007)"}]
+      search:
+        standard: none
+        complete: [OpenCV]
+        used: [OpenCV, scikit-image]
+        best: {go: none, rust: [imageproc], c_cpp: [OpenCV], python: [scikit-image], java: [BoofCV], javascript: [jscanify]}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 2/2}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, fit: {extras: 几百种视觉算法；SIMD 与多线程, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库；Gear 里经 cgo（gocv）或编成 WASM（OpenCV.js 是 Emscripten 的构建，不是 wasm32-wasip1）, vulns: none}, cases: 2/2, note: 原生量：opencv-contrib-python-headless 5.1.0.95，getPerspectiveTransform 加 warpPerspective（INTER_LINEAR），一个线程}
+        - {name: scikit-image, project: https://github.com/scikit-image/scikit-image, version: 0.26.0, lang: python, license: BSD-3-Clause, fit: {extras: 任意阶插值, released: "2025-12-20", commits: 222, license_use: blueprint, deploy: Python 包；Gear 是 Go，只能单独起一个 Python 服务, vulns: none}, cases: 2/2, note: 原生量：ProjectiveTransform 加 warp（order=1）}
+        - {name: imageproc, project: https://github.com/image-rs/imageproc, version: 0.27.0, lang: rust, license: MIT, fit: {extras: 仿射与投影变换、Canny、Hough、中值, released: "2026-06-02", commits: 67, license_use: project, deploy: Rust 库；交付要编成 WASM, vulns: none}, why: 还没有它的 Rust 计时程序，下一轮补上原生读数}
+        - {name: BoofCV, project: https://github.com/lessthanoptimal/BoofCV, version: v1.6.0, lang: java, license: Apache-2.0, fit: {extras: 完整的视觉库（标定、特征、跟踪）, released: "2026-10-23", commits: 175, license_use: project, deploy: Java 库，要单独起一个 JVM 服务，经契约每次传整张图, vulns: none}, why: Java 库，Gear 里只能单独起一个 JVM 服务，每次传整页的像素（gears.md 2.3 节：部署成本明显不相称）}
+        - {name: jscanify, project: https://github.com/puffinsoft/jscanify, version: v1.4.0, lang: javascript, license: MIT, fit: {extras: 浏览器里的扫描界面, released: "2025-02-18", commits: 8, license_use: project, deploy: JavaScript 库，依赖 OpenCV.js（Emscripten），要 Node 服务, vulns: none}, why: 矫正就是 OpenCV.js 的 warpPerspective，与 OpenCV 同源，读数记在 OpenCV 那一行}
+        - {name: golang.org/x/image/draw, project: https://pkg.go.dev/golang.org/x/image/draw, version: v0.48.0, lang: go, license: BSD-3-Clause, fit: {extras: 缩放的各种核, released: "2026-11-09", commits: 40, license_use: project, deploy: Go 库, vulns: none}, why: Transform 只接受仿射矩阵（f64.Aff3），做不了投影，缺核心功能}
+    - part: 去噪
+      status: 进行中
+      note: 每个通道的 3×3 中值滤波，边缘像素外延。比较时各候选处理同一张带 4% 椒盐噪声的页面（与 OpenCV medianBlur 的输出逐像素比）与放大到 A4 300 dpi 的同一页（只核对尺寸）
+      refs: [{title: "Huang, Yang, Tang, A fast two-dimensional median filtering algorithm, IEEE TASSP 27 (1979)"}, {title: OpenCV medianBlur, url: https://docs.opencv.org/5.x/d4/d86/group__imgproc__filter.html}]
+      search:
+        standard: none
+        complete: [OpenCV]
+        used: [OpenCV, scikit-image]
+        best: {go: [gift, bild], rust: [imageproc], c_cpp: [OpenCV], python: [scikit-image], java: [BoofCV], javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 2/2}
+        - {name: gift, project: https://github.com/disintegration/gift, version: v1.2.1, lang: go, license: MIT, fit: {extras: 圆形的邻域、几十种滤镜, released: "2019-08-24", commits: 0, license_use: project, deploy: Go 库，进程内，纯 Go, vulns: none}, cases: 2/2, note: "gift.Median(3, false)，与 OpenCV 逐像素相同"}
+        - {name: bild, project: https://github.com/anthonynsimon/bild, version: v0.17.1, lang: go, license: MIT, fit: {extras: 几十种滤镜与调整, released: "2026-09-07", commits: 39, license_use: project, deploy: Go 库，进程内，纯 Go, vulns: none}, cases: 2/2, note: "effect.Median(m, 1)；它按整个颜色排序取中，灰度页上与逐通道相同"}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, roles: [reference], fit: {extras: 几百种视觉算法；SIMD 与多线程, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库；Gear 里经 cgo（gocv）或编成 WASM, vulns: none}, cases: 2/2, note: 原生量：medianBlur(3)，一个线程；tests/sources/opencv.json 是它的输出}
+        - {name: scikit-image, project: https://github.com/scikit-image/scikit-image, version: 0.26.0, lang: python, license: BSD-3-Clause, fit: {extras: 任意形状的邻域, released: "2025-12-20", commits: 222, license_use: blueprint, deploy: Python 包；Gear 是 Go，只能单独起一个 Python 服务, vulns: none}, cases: 2/2, note: 原生量：filters.median，3×3，mode nearest，逐通道}
+        - {name: imageproc, project: https://github.com/image-rs/imageproc, version: 0.27.0, lang: rust, license: MIT, fit: {extras: 仿射与投影变换、Canny、Hough、中值, released: "2026-06-02", commits: 67, license_use: project, deploy: Rust 库；交付要编成 WASM, vulns: none}, why: 还没有它的 Rust 计时程序，下一轮补上原生读数}
+        - {name: imaging, project: https://github.com/disintegration/imaging, version: v1.6.2, lang: go, license: MIT, fit: {extras: 缩放与几何变换, released: "2019-11-16", commits: 0, license_use: project, deploy: Go 库, vulns: GHSA-q7pp-wcgr-pffx}, out: vulns, why: 没有中值滤波（只有高斯与锐化），当前版本还有未修的漏洞 GHSA-q7pp-wcgr-pffx，停止维护}
+    - part: 增强
+      status: 进行中
+      note: 只改亮度的对比度：按 1% 与 99% 分位线性拉伸（默认），或 CLAHE（8×8 块、剪裁 2）。比较时各候选处理同一张低对比度页面：拉伸与参照公式比，CLAHE 与 OpenCV 的输出比 PSNR，另加放大到 A4 300 dpi 的同一页
+      refs: [{title: "Zuiderveld, Contrast limited adaptive histogram equalization, Graphics Gems IV (1994)"}, {title: OpenCV CLAHE, url: https://docs.opencv.org/5.x/d6/db6/classcv_1_1CLAHE.html}]
+      search:
+        standard: none
+        complete: [OpenCV]
+        used: [OpenCV, scikit-image]
+        best: {go: none, rust: [imageproc], c_cpp: [OpenCV], python: [scikit-image], java: [BoofCV], javascript: [image-js]}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 3/3}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, roles: [reference], fit: {extras: 几百种视觉算法；SIMD 与多线程, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库；Gear 里经 cgo（gocv）或编成 WASM, vulns: none}, cases: 3/3, note: "原生量：createCLAHE(2, 8×8).apply；拉伸用 numpy 的分位加 cv2.LUT；tests/sources/opencv.json 是 CLAHE 的输出"}
+        - {name: scikit-image, project: https://github.com/scikit-image/scikit-image, version: 0.26.0, lang: python, license: BSD-3-Clause, fit: {extras: 多种直方图操作, released: "2025-12-20", commits: 222, license_use: blueprint, deploy: Python 包, vulns: none}, cases: 1/3, why: equalize_adapthist 的剪裁与插值与 Zuiderveld 及 OpenCV 不同，CLAHE 的两个用例都过不了（PSNR 低于 30 dB）}
+        - {name: imageproc, project: https://github.com/image-rs/imageproc, version: 0.27.0, lang: rust, license: MIT, fit: {extras: 全局直方图均衡, released: "2026-06-02", commits: 67, license_use: project, deploy: Rust 库, vulns: none}, why: 只有全局的均衡与拉伸（stretch_contrast 按给定的阈值，不按分位），没有 CLAHE，缺核心功能}
+        - {name: gift, project: https://github.com/disintegration/gift, version: v1.2.1, lang: go, license: MIT, fit: {extras: 几十种滤镜, released: "2019-08-24", commits: 0, license_use: project, deploy: Go 库, vulns: none}, why: Contrast 按百分比，不按分位，也没有 CLAHE，缺核心功能}
+        - {name: image-js, project: https://github.com/image-js/image-js, version: v1.7.1, lang: javascript, license: MIT, fit: {extras: 多种阈值与形态学, released: "2026-09-30", commits: 32, license_use: project, deploy: JavaScript 库，要 Node 服务, vulns: none}, why: JavaScript 库，Gear 里要单独起一个 Node 服务，每次传整页的像素（部署成本明显不相称）；没有 CLAHE}
+    - part: 二值化
+      status: 进行中
+      note: 灰度页面二值化：Otsu、Sauvola（默认，k 0.2，窗口短边的 2%）、Wolf。比较时各候选在同样的参数下处理三张已知墨迹的页面（均匀光照、不均匀光照、低对比度）与放大到 A4 300 dpi 的一页，按墨的 F 值判（不低于参照的最差值减 0.01）
+      refs: [{title: "Otsu, A threshold selection method from gray-level histograms, IEEE SMC 9 (1979)"}, {title: "Sauvola, Pietikäinen, Adaptive document image binarization, Pattern Recognition 33 (2000)"}, {title: "Wolf, Jolion, Extraction and recognition of artificial text in multimedia documents, Pattern Analysis and Applications 6 (2004)"}, {title: "Pratikakis, Gatos, Ntirogiannis, ICDAR 2013 document image binarization contest (2013)：F 值"}, {title: doxa, url: https://github.com/brandonmpetty/Doxa}]
+      search:
+        standard: none
+        complete: [doxa]
+        used: [OpenCV, scikit-image]
+        best: {go: none, rust: [bgustreadimg], c_cpp: [doxa, Leptonica, OpenCV], python: [scikit-image], java: [BoofCV], javascript: [image-js]}
+        new: [bgustreadimg]
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 4/4, note: 窗口的均值与方差用逐列滑动和，内存一行}
+        - {name: doxa, project: https://github.com/brandonmpetty/Doxa, version: 0.9.9, lang: c, license: CC0-1.0, roles: [reference], fit: {extras: 十几种算法（Niblack、NICK、Bernsen、Su、Gatos 等）与 DIBCO 的评分, released: "2026-07-17", commits: 21, license_use: project, deploy: C++ 头文件库；Gear 里经 cgo 或编成 WASM, vulns: none}, cases: 4/4, note: 原生量：doxapy 0.9.9；tests/sources/doxa.json 是它的输出，Gear 与它的 F 值一致到 0.9997 以上}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, roles: [reference], fit: {extras: 自适应均值与高斯阈值, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库, vulns: none}, cases: 1/4, why: 5.1.0 的 Python 包里没有 Sauvola 与 Wolf（ximgproc 的 niBlackThreshold 不在），只过 Otsu 的用例；Otsu 的输出在 tests/sources/opencv.json}
+        - {name: scikit-image, project: https://github.com/scikit-image/scikit-image, version: 0.26.0, lang: python, license: BSD-3-Clause, roles: [reference], fit: {extras: Niblack、Li、Yen 等阈值, released: "2025-12-20", commits: 222, license_use: blueprint, deploy: Python 包, vulns: none}, cases: 3/4, why: 没有 Wolf，过不了它的用例；Otsu 与 Sauvola 的输出在 tests/sources/scikit-image.json}
+        - {name: Leptonica, project: https://github.com/DanBloomberg/leptonica, version: 1.87.0, lang: c, license: BSD-2-Clause, fit: {extras: 分块的 Otsu、背景归一后的阈值, released: "2025-12-24", commits: 279, license_use: project, deploy: C 库, vulns: none}, why: 有 Sauvola 与 Otsu、没有 Wolf，缺一个方法；Sauvola 由 doxa 与 scikit-image 代表}
+        - {name: BoofCV, project: https://github.com/lessthanoptimal/BoofCV, version: v1.6.0, lang: java, license: Apache-2.0, fit: {extras: 局部 Otsu、Niblack、NICK, released: "2026-10-23", commits: 175, license_use: project, deploy: Java 库，要单独起一个 JVM 服务, vulns: none}, why: Java 库，Gear 里只能单独起一个 JVM 服务，每次传整页的像素（部署成本明显不相称）}
+        - {name: image-js, project: https://github.com/image-js/image-js, version: v1.7.1, lang: javascript, license: MIT, fit: {extras: 十几种全局阈值, released: "2026-09-30", commits: 32, license_use: project, deploy: JavaScript 库，要 Node 服务, vulns: none}, why: 只有全局阈值（Otsu、Huang 等），没有 Sauvola 与 Wolf，缺核心功能}
+        - {name: bgustreadimg, project: https://crates.io/crates/bgustreadimg, version: 0.3.0, lang: rust, license: none, fit: {extras: PP-OCRv5 文字检测与识别, released: "2026-08-23", commits: none, license_use: none, deploy: Rust 库, vulns: none}, out: license, why: crates.io 上许可证是 non-standard，不能放进项目}
+        - {name: eaciit/gocr, project: https://github.com/eaciit/gocr, version: none, lang: go, license: Apache-2.0, fit: {extras: none, released: none, commits: 0, license_use: project, deploy: Go 库, vulns: none}, out: maintenance, why: 只有 Otsu 与均值阈值，SauvolaBinarization 是没实现的 TODO，最后一次提交 2017-03}
+    - part: 去阴影
+      status: 进行中
+      note: 背景归一：每个通道用闭运算（窗口短边的 4%）加盒式平滑估出纸面，原图除以它。比较时各候选处理同一张一半被阴影盖住的页面与放大到 A4 300 dpi 的同一页，与去掉光照的真值页比 PSNR
+      refs: [{title: Leptonica adaptmap.c（pixBackgroundNorm）, url: https://github.com/DanBloomberg/leptonica/blob/master/src/adaptmap.c}]
+      search:
+        standard: none
+        complete: [Leptonica]
+        used: [OpenCV]
+        best: {go: none, rust: none, c_cpp: [Leptonica, OpenCV], python: [OpenCV], java: none, javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 2/2, note: 在缩小至多 8 倍的图上估背景，原图原地除}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, fit: {extras: 几百种视觉算法, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库；Gear 里经 cgo（gocv）或编成 WASM, vulns: none}, cases: 2/2, note: 原生量：常用的写法，每个通道 morphologyEx(MORPH_CLOSE) 加 blur 再 divide，全尺寸，一个线程}
+        - {name: Leptonica, project: https://github.com/DanBloomberg/leptonica, version: 1.87.0, lang: c, license: BSD-2-Clause, roles: [blueprint], fit: {extras: 背景归一的多种变体（形态学、按块）, released: "2025-12-24", commits: 279, license_use: project, deploy: C 库；Gear 里经 cgo 或编成 WASM, vulns: none}, why: 自己的实现照它的 pixBackgroundNorm；还没有它的 C 计时程序，下一轮补上原生读数}
+  "拍照文档的边缘检测与裁切":
+    - part: 页面边缘检测
+      status: 进行中
+      note: 找出照片里页面的四边形与置信度，找不到时说明原因、不给猜测。比较时各候选在同一批照片上找：合成的针孔相机照片（深色桌面、木纹、低对比度、手指压角、被画框切掉一角、扫描件与纯噪声应找不到）与 SmartDoc 2015 挑战 1 样例的 9 帧（真值角点），加放大到 1200 万像素的一张；角点在用例的容差内、找到与否一致才算对
+      refs: [{title: "Canny, A computational approach to edge detection, IEEE PAMI 8 (1986)"}, {title: "O'Gorman, Clowes, Finding picture edges through collinearity of feature points, IEEE Transactions on Computers 25 (1976)"}, {title: "ICDAR 2015 SmartDoc 挑战 1（Burie 等 2015），数据 CC BY 4.0", url: https://zenodo.org/records/1230218}]
+      search:
+        standard: none
+        complete: [DocAligner]
+        used: [OpenCV, jscanify]
+        best: {go: none, rust: none, c_cpp: [OpenCV], python: [DocAligner], java: [BoofCV], javascript: [jscanify, Dynamsoft Document Normalizer]}
+        new: [DocAligner]
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 17/17, note: Hough 线组成的四边形按边上的边缘支持选，边框可代替被切掉的边，角点在 2048 像素上细化}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, fit: {extras: 几百种视觉算法, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库, vulns: none}, cases: 10/17, note: "常用的写法（jscanify v1.4.0 也是它）：缩到 640、高斯 5、Canny(75, 200)、最大的轮廓、approxPolyDP 的四边形", why: 17 个用例过 10 个：手指压角、画框切角与低对比度时最大的轮廓不是四边形，页面的边断开时找不到；没有置信度}
+        - {name: jscanify, project: https://github.com/puffinsoft/jscanify, version: v1.4.0, lang: javascript, license: MIT, fit: {extras: 浏览器里的扫描界面, released: "2025-02-18", commits: 8, license_use: project, deploy: JavaScript 库，依赖 OpenCV.js, vulns: none}, why: 与 OpenCV 那一行是同一个写法（Canny、最大轮廓、四个角），已经量了并且落后}
+        - {name: DocAligner, project: https://github.com/DocsaidLab/DocAligner, version: 1.1.1, lang: python, license: Apache-2.0, fit: {extras: 学习的角点热图，对复杂背景与弯曲更稳, released: "2026-01-13", commits: 2, license_use: project, deploy: Python 包与 ONNX 模型，要 onnxruntime；Gear 里只能单独起一个 Python 服务（模型权重随它的 Release 下载）, vulns: none}, why: 学习的模型，要 onnxruntime 与下载权重；下一轮在同一批用例上原生量，再按 2.3 节的交付形态比}
+        - {name: Dynamsoft Document Normalizer, project: https://www.dynamsoft.com, version: none, lang: javascript, license: none, fit: {extras: 商业 SDK 的界面与多平台, released: none, commits: none, license_use: none, deploy: 商业 SDK，按设备收费, vulns: none}, out: license, why: 商业闭源，只作功能参照}
+        - {name: BoofCV, project: https://github.com/lessthanoptimal/BoofCV, version: v1.6.0, lang: java, license: Apache-2.0, fit: {extras: 多边形检测（DetectPolygonFromContour）, released: "2026-10-23", commits: 175, license_use: project, deploy: Java 库，要单独起一个 JVM 服务, vulns: none}, why: Java 库，Gear 里只能单独起一个 JVM 服务，每次传整张照片（部署成本明显不相称）}
+        - {name: docTR, project: https://github.com/mindee/doctr, version: v1.2.0, lang: python, license: Apache-2.0, fit: {extras: 文字检测与识别、页面方向分类, released: "2026-11-24", commits: 208, license_use: project, deploy: Python 包与 PyTorch 或 ONNX 模型, vulns: none}, why: 没有页面边框的检测，只有文字与页面方向，缺核心功能}
+  "文档图像质量判定：模糊、反光、遮挡、不完整":
+    - part: 模糊判定
+      status: 进行中
+      note: 页面（找到的页面矫正后，或整张）缩到长边至多 2000 像素，算 Crété-Roffet 的模糊分（scikit-image blur_effect 的算法）。比较时各候选在同一批灰度扫描（清晰与 σ 0.7、1.5、3 的高斯模糊）上算分，与 scikit-image 的值差 0.002 以内，另加放大到 A4 300 dpi 的一页
+      refs: [{title: "Crété-Roffet, Dolmiere, Ladret, Nicolas, The blur effect, SPIE Electronic Imaging (2007)"}, {title: scikit-image measure.blur_effect, url: https://github.com/scikit-image/scikit-image/blob/v0.26.0/src/skimage/measure/_blur_effect.py}, {title: "Pech-Pacheco 等, Diatom autofocusing in brightfield microscopy, ICPR (2000)"}]
+      search:
+        standard: [scikit-image]
+        complete: [scikit-image]
+        used: [OpenCV]
+        best: {go: none, rust: none, c_cpp: [OpenCV], python: [scikit-image], java: none, javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, OSV, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 7/7, note: 另给出拉普拉斯的方差（sharpness）作参考}
+        - {name: scikit-image, project: https://github.com/scikit-image/scikit-image, version: 0.26.0, lang: python, license: BSD-3-Clause, roles: [reference], fit: {extras: none, released: "2025-12-20", commits: 222, license_use: blueprint, deploy: Python 包；Gear 是 Go，只能单独起一个 Python 服务, vulns: none}, cases: 7/7, note: 原生量：measure.blur_effect（h_size 11）；tests/sources/scikit-image.json 是它的值}
+        - {name: OpenCV, project: https://github.com/opencv/opencv, version: 5.1.0, lang: c, license: Apache-2.0, fit: {extras: 几百种视觉算法, released: "2026-11-06", commits: 2359, license_use: project, deploy: C++ 库, vulns: none}, cases: 2/7, why: 常用的拉普拉斯方差不在 0 到 1 的标尺上、随内容与尺寸变，过不了按模糊分定的用例；Gear 把它作为 sharpness 一并给出}
+    - part: 反光判定
+      status: 进行中
+      note: 页面上接近饱和（亮度至少 245、比纸亮 12 级以上）、近白的连片占页面的比例。用例是合成照片上已知的高光；没有现成的库做这件事，适配已定，不测
+      refs: [{title: 契约 assessQuality 的 glare, url: https://github.com/ZhijieGears/scan/blob/main/contract/openapi.yaml}]
+      search:
+        standard: none
+        complete: none
+        used: none
+        best: {go: none, rust: none, c_cpp: none, python: none, java: none, javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 1/1}
+    - part: 遮挡判定
+      status: 进行中
+      note: 页面上与纸色差 60 级以上、开运算后还在、碰到页边的区域占页面的比例（手指、夹子、别的纸）。用例是合成照片上已知的手指；没有现成的库做这件事，适配已定，不测
+      refs: [{title: 契约 assessQuality 的 occlusion, url: https://github.com/ZhijieGears/scan/blob/main/contract/openapi.yaml}]
+      search:
+        standard: none
+        complete: none
+        used: none
+        best: {go: none, rust: none, c_cpp: none, python: none, java: none, javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 1/1}
+    - part: 不完整判定
+      status: 进行中
+      note: 找到页面时是页面周长落在图外的比例，没有页面时是内容碰到图边的最长比例。用例是被画框切掉一角的照片（周长的真值）与文字跑出右边的扫描；没有现成的库做这件事，适配已定，不测
+      refs: [{title: 契约 assessQuality 的 incomplete, url: https://github.com/ZhijieGears/scan/blob/main/contract/openapi.yaml}]
+      search:
+        standard: none
+        complete: none
+        used: none
+        best: {go: none, rust: none, c_cpp: none, python: none, java: none, javascript: none}
+        new: none
+        sources: [pkg.go.dev, crates.io, PyPI, Maven Central, npm, GitHub, kb知识库]
+      candidates:
+        - {own: true, lang: go, cases: 2/2}

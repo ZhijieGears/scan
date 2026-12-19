@@ -244,8 +244,8 @@ def ok_skew(angle, c):
 def r_deskew(g):
     from deskew import determine_skew
 
-    # 1800 angles over 180° give the 0.1° steps the cases need; the default of 180 gives whole degrees.
-    a = determine_skew(g, num_angles=1800)
+    # Steps of 0.1° (min_deviation), as the cases need; the default of 1.0 gives whole degrees.
+    a = determine_skew(g, min_deviation=0.1)
     return float("nan") if a is None else -float(a)
 
 
@@ -275,8 +275,7 @@ def r_warp_sk(x):
     from skimage import transform
 
     m, q, w, h = x
-    t = transform.ProjectiveTransform()
-    t.estimate(np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64), q.astype(np.float64))
+    t = transform.ProjectiveTransform.from_estimate(np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64), q.astype(np.float64))
     return (transform.warp(m, t, output_shape=(h, w), order=1, cval=1.0) * 255).round().astype(np.uint8)
 
 
