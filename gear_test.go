@@ -25,6 +25,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/ZhijieGears/scan/internal/casejson"
+	"github.com/ZhijieGears/scan/scancheck"
 )
 
 func dataDir(t *testing.T) string {
@@ -66,10 +67,16 @@ func paths(t *testing.T) map[string]string {
 	return out
 }
 
+var value = []string{"value"}
+
 var batch = map[string]struct {
 	field string
 	item  []string
-}{}
+}{
+	"process":       {"images", value},
+	"detectPage":    {"images", value},
+	"assessQuality": {"images", value},
+}
 
 func item(c map[string]any, keys []string) any {
 	if len(keys) == 1 && !strings.Contains(keys[0], ":") {
@@ -284,8 +291,8 @@ func caseProblems(s *httptest.Server, paths map[string]string, f caseFile, limit
 				out = append(out, fmt.Sprintf("%s: status %d %s %v", f.Operation, code, body, err))
 				continue
 			}
-			if !casejson.Matches(got, c, nil, f.Echo) {
-				out = append(out, fmt.Sprintf("%s %v:\n got  %v\n want %v", f.Operation, c["note"], got, casejson.Expected(c, nil, f.Echo)))
+			for _, m := range scancheck.Match("", got, casejson.Expected(c, nil, f.Echo)) {
+				out = append(out, fmt.Sprintf("%s %v: %s", f.Operation, c["note"], m))
 			}
 		}
 		return out
@@ -331,8 +338,8 @@ func batchProblems(s *httptest.Server, path string, f caseFile, key, field strin
 	}
 	var out []string
 	for i, c := range cases {
-		if !casejson.Matches(got.Results[i], c, keys, f.Echo) {
-			out = append(out, fmt.Sprintf("%s %v:\n got  %v\n want %v", f.Operation, c["note"], got.Results[i], casejson.Expected(c, keys, f.Echo)))
+		for _, m := range scancheck.Match("", got.Results[i], casejson.Expected(c, keys, f.Echo)) {
+			out = append(out, fmt.Sprintf("%s %v: %s", f.Operation, c["note"], m))
 		}
 	}
 	return out

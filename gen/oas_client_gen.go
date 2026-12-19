@@ -4,8 +4,20 @@ package gen
 
 import (
 	"context"
+	"io"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/go-faster/errors"
+	ht "github.com/ogen-go/ogen/http"
+	"github.com/ogen-go/ogen/otelogen"
+	"github.com/ogen-go/ogen/uri"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
+	semconv "go.opentelemetry.io/otel/semconv/v1.39.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func trimTrailingSlashes(u *url.URL) {
@@ -15,6 +27,52 @@ func trimTrailingSlashes(u *url.URL) {
 
 // Invoker invokes operations described by OpenAPI v3 specification.
 type Invoker interface {
+	// AssessQuality invokes assessQuality operation.
+	//
+	// Each page gets four scores from 0 (none) to 1 and is acceptable when every score is at most its
+	// threshold; reasons lists the checks over their thresholds. The scores are taken over the page found
+	// as detectPage finds it, or over the whole image when there is none (a scan).
+	//
+	//  - blur: the blur effect of Crété-Roffet et al. (2007), as scikit-image 0.26 measure.blur_effect
+	//    computes it (a window of 11 pixels), on the gray page scaled down to at most 2000 pixels on its
+	//    longer side, the resolution text needs to stay legible on a page. sharpness is the variance of
+	//    the Laplacian on the same image (Pech-Pacheco et al. 2000), given for information.
+	//  - glare: the share of the page washed out by specular highlights: pixels clipped to white in every
+	//    channel and at least 12 levels brighter than the page's paper, in patches of at least 0.05 % of
+	//    the page. A page whose paper is itself almost white (a scan) cannot show glare and scores 0.
+	//  - occlusion: the share of the page covered by solid objects entering from its edge (fingers, clips,
+	//    other sheets): regions that differ from the paper and stay after an opening with a square of 4 %
+	//    of the page's shorter side, which removes text and lines, and that touch the page's edge.
+	//  - incomplete: with a page found, the share of its perimeter that lies outside the image; without
+	//    one, the longest share of a side of the image along which content (ink darker than the paper)
+	//    touches it.
+	//
+	// POST /quality
+	AssessQuality(ctx context.Context, request *AssessQualityRequest) (*AssessQualityOK, error)
+	// DetectPage invokes detectPage operation.
+	//
+	// Finds the four straight edges of a page against its background and gives the corners with a
+	// confidence: the share of the visible perimeter where the image has an edge along the quadrilateral.
+	// A corner outside the image (a page cut by the frame) is extrapolated from the two edges that meet
+	// there. Below min_confidence, or when no four edges enclose a page (a flatbed scan whose page fills
+	// the image, a page whose colour matches its background), the page is not found and the reason is
+	// given instead of corners; no guess is returned. With crop true a found page is also cut out and
+	// rectified to a rectangle, as process's crop step does.
+	//
+	// POST /page/detect
+	DetectPage(ctx context.Context, request *DetectPageRequest) (*DetectPageOK, error)
+	// Process invokes process operation.
+	//
+	// Each step runs only when the request has it, in this fixed order, each on the result of the one
+	// before: rotate (quarter turns), crop (perspective correction from four corners, given or detected),
+	// deskew (the skew of the text lines, measured and undone), shadow (background normalisation: uneven
+	// light, shadows and paper colour become white), denoise (median filter), enhance (contrast) and
+	// binarize (black ink on white). The result reports what each step found and did. A crop whose page
+	// cannot be found leaves the page as it was and says why (crop.applied false); a deskew whose angle
+	// cannot be measured with confidence leaves it unrotated (deskew.applied false).
+	//
+	// POST /process
+	Process(ctx context.Context, request *ProcessRequest) (*ProcessOK, error)
 }
 
 // Client implements OAS client.
@@ -54,4 +112,281 @@ func (c *Client) requestURL(ctx context.Context) *url.URL {
 		return c.serverURL
 	}
 	return u
+}
+
+// AssessQuality invokes assessQuality operation.
+//
+// Each page gets four scores from 0 (none) to 1 and is acceptable when every score is at most its
+// threshold; reasons lists the checks over their thresholds. The scores are taken over the page found
+// as detectPage finds it, or over the whole image when there is none (a scan).
+//
+//   - blur: the blur effect of Crété-Roffet et al. (2007), as scikit-image 0.26 measure.blur_effect
+//     computes it (a window of 11 pixels), on the gray page scaled down to at most 2000 pixels on its
+//     longer side, the resolution text needs to stay legible on a page. sharpness is the variance of
+//     the Laplacian on the same image (Pech-Pacheco et al. 2000), given for information.
+//   - glare: the share of the page washed out by specular highlights: pixels clipped to white in every
+//     channel and at least 12 levels brighter than the page's paper, in patches of at least 0.05 % of
+//     the page. A page whose paper is itself almost white (a scan) cannot show glare and scores 0.
+//   - occlusion: the share of the page covered by solid objects entering from its edge (fingers, clips,
+//     other sheets): regions that differ from the paper and stay after an opening with a square of 4 %
+//     of the page's shorter side, which removes text and lines, and that touch the page's edge.
+//   - incomplete: with a page found, the share of its perimeter that lies outside the image; without
+//     one, the longest share of a side of the image along which content (ink darker than the paper)
+//     touches it.
+//
+// POST /quality
+func (c *Client) AssessQuality(ctx context.Context, request *AssessQualityRequest) (*AssessQualityOK, error) {
+	res, err := c.sendAssessQuality(ctx, request)
+	return res, err
+}
+
+func (c *Client) sendAssessQuality(ctx context.Context, request *AssessQualityRequest) (res *AssessQualityOK, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("assessQuality"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/quality"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, AssessQualityOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/quality"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+	if err := encodeAssessQualityRequest(request, r); err != nil {
+		return res, errors.Wrap(err, "encode request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeAssessQualityResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// DetectPage invokes detectPage operation.
+//
+// Finds the four straight edges of a page against its background and gives the corners with a
+// confidence: the share of the visible perimeter where the image has an edge along the quadrilateral.
+// A corner outside the image (a page cut by the frame) is extrapolated from the two edges that meet
+// there. Below min_confidence, or when no four edges enclose a page (a flatbed scan whose page fills
+// the image, a page whose colour matches its background), the page is not found and the reason is
+// given instead of corners; no guess is returned. With crop true a found page is also cut out and
+// rectified to a rectangle, as process's crop step does.
+//
+// POST /page/detect
+func (c *Client) DetectPage(ctx context.Context, request *DetectPageRequest) (*DetectPageOK, error) {
+	res, err := c.sendDetectPage(ctx, request)
+	return res, err
+}
+
+func (c *Client) sendDetectPage(ctx context.Context, request *DetectPageRequest) (res *DetectPageOK, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("detectPage"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/page/detect"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, DetectPageOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/page/detect"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+	if err := encodeDetectPageRequest(request, r); err != nil {
+		return res, errors.Wrap(err, "encode request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeDetectPageResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// Process invokes process operation.
+//
+// Each step runs only when the request has it, in this fixed order, each on the result of the one
+// before: rotate (quarter turns), crop (perspective correction from four corners, given or detected),
+// deskew (the skew of the text lines, measured and undone), shadow (background normalisation: uneven
+// light, shadows and paper colour become white), denoise (median filter), enhance (contrast) and
+// binarize (black ink on white). The result reports what each step found and did. A crop whose page
+// cannot be found leaves the page as it was and says why (crop.applied false); a deskew whose angle
+// cannot be measured with confidence leaves it unrotated (deskew.applied false).
+//
+// POST /process
+func (c *Client) Process(ctx context.Context, request *ProcessRequest) (*ProcessOK, error) {
+	res, err := c.sendProcess(ctx, request)
+	return res, err
+}
+
+func (c *Client) sendProcess(ctx context.Context, request *ProcessRequest) (res *ProcessOK, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("process"),
+		semconv.HTTPRequestMethodKey.String("POST"),
+		semconv.URLTemplateKey.String("/process"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, ProcessOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [1]string
+	pathParts[0] = "/process"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "POST", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+	if err := encodeProcessRequest(request, r); err != nil {
+		return res, errors.Wrap(err, "encode request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeProcessResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
 }

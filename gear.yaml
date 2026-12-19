@@ -3,7 +3,10 @@ category: A4
 language: go
 license: Apache-2.0
 contract: contract/openapi.yaml
-operations: {}
+operations:
+  process: {call: request}
+  detectPage: {call: request}
+  assessQuality: {call: request}
 config:
   type: object
   additionalProperties: false
@@ -11,7 +14,16 @@ config:
     lazy:
       type: array
       items: {type: string}
-      description: Load units loaded on first use instead of at start-up, as path.Match patterns (gearkit's serve --config FILE).
+      description: Load units loaded on first use instead of at start-up, as path.Match patterns (gearkit's serve --config FILE); this Gear has none.
+    limits:
+      type: object
+      additionalProperties: false
+      description: What one image may cost; requests cannot raise them (contract/openapi.yaml describes each)
+      properties:
+        file_bytes: {type: integer, minimum: 1, default: 52428800}
+        pixels: {type: integer, minimum: 1, default: 50000000}
+        side: {type: integer, minimum: 1, default: 65535}
+        pages: {type: integer, minimum: 1, default: 100}
     needs:
       type: object
       additionalProperties: false

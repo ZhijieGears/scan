@@ -2,5 +2,76 @@
 
 package gen
 
+import (
+	"context"
+
+	ht "github.com/ogen-go/ogen/http"
+)
+
 // UnimplementedHandler is no-op Handler which returns http.ErrNotImplemented.
 type UnimplementedHandler struct{}
+
+var _ Handler = UnimplementedHandler{}
+
+// AssessQuality implements assessQuality operation.
+//
+// Each page gets four scores from 0 (none) to 1 and is acceptable when every score is at most its
+// threshold; reasons lists the checks over their thresholds. The scores are taken over the page found
+// as detectPage finds it, or over the whole image when there is none (a scan).
+//
+//   - blur: the blur effect of Crété-Roffet et al. (2007), as scikit-image 0.26 measure.blur_effect
+//     computes it (a window of 11 pixels), on the gray page scaled down to at most 2000 pixels on its
+//     longer side, the resolution text needs to stay legible on a page. sharpness is the variance of
+//     the Laplacian on the same image (Pech-Pacheco et al. 2000), given for information.
+//   - glare: the share of the page washed out by specular highlights: pixels clipped to white in every
+//     channel and at least 12 levels brighter than the page's paper, in patches of at least 0.05 % of
+//     the page. A page whose paper is itself almost white (a scan) cannot show glare and scores 0.
+//   - occlusion: the share of the page covered by solid objects entering from its edge (fingers, clips,
+//     other sheets): regions that differ from the paper and stay after an opening with a square of 4 %
+//     of the page's shorter side, which removes text and lines, and that touch the page's edge.
+//   - incomplete: with a page found, the share of its perimeter that lies outside the image; without
+//     one, the longest share of a side of the image along which content (ink darker than the paper)
+//     touches it.
+//
+// POST /quality
+func (UnimplementedHandler) AssessQuality(ctx context.Context, req *AssessQualityRequest) (r *AssessQualityOK, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// DetectPage implements detectPage operation.
+//
+// Finds the four straight edges of a page against its background and gives the corners with a
+// confidence: the share of the visible perimeter where the image has an edge along the quadrilateral.
+// A corner outside the image (a page cut by the frame) is extrapolated from the two edges that meet
+// there. Below min_confidence, or when no four edges enclose a page (a flatbed scan whose page fills
+// the image, a page whose colour matches its background), the page is not found and the reason is
+// given instead of corners; no guess is returned. With crop true a found page is also cut out and
+// rectified to a rectangle, as process's crop step does.
+//
+// POST /page/detect
+func (UnimplementedHandler) DetectPage(ctx context.Context, req *DetectPageRequest) (r *DetectPageOK, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// Process implements process operation.
+//
+// Each step runs only when the request has it, in this fixed order, each on the result of the one
+// before: rotate (quarter turns), crop (perspective correction from four corners, given or detected),
+// deskew (the skew of the text lines, measured and undone), shadow (background normalisation: uneven
+// light, shadows and paper colour become white), denoise (median filter), enhance (contrast) and
+// binarize (black ink on white). The result reports what each step found and did. A crop whose page
+// cannot be found leaves the page as it was and says why (crop.applied false); a deskew whose angle
+// cannot be measured with confidence leaves it unrotated (deskew.applied false).
+//
+// POST /process
+func (UnimplementedHandler) Process(ctx context.Context, req *ProcessRequest) (r *ProcessOK, _ error) {
+	return r, ht.ErrNotImplemented
+}
+
+// NewError creates *ProblemStatusCode from error returned by handler.
+//
+// Used for common default response.
+func (UnimplementedHandler) NewError(ctx context.Context, err error) (r *ProblemStatusCode) {
+	r = new(ProblemStatusCode)
+	return r
+}

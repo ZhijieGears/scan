@@ -2,9 +2,131 @@ openapi: 3.0.3
 info:
   title: scan
   version: 0.1.0
+  description: |
+    Classical computer vision for document images: scans from flatbed scanners and photos of documents taken with
+    phones, in any script. process straightens and cleans pages (quarter turns, perspective correction, deskew,
+    shadow removal, denoising, contrast enhancement, binarisation), detectPage finds the page in a photo and can cut
+    it out, assessQuality scores blur, glare, occlusion and incompleteness against thresholds. Every operation takes
+    a batch of images with one set of options and returns one result per image, in the same order, with one entry
+    per page (a multi-page TIFF has several). An image that cannot be used is a normal result (valid false with the
+    problems found), not an error; errors are only for requests that cannot be processed at all.
+
+    Images travel as base64 files and are read as the image Gear reads them (github.com/ZhijieGears/image v0.2.0):
+    jpeg, png, webp, avif, heic (only in a build with the image Gear's build tag heic), tiff (every page), bmp and
+    raw camera files (their largest embedded JPEG preview). The EXIF orientation is applied first. Every image is
+    checked against the limits before its pixels are decoded, from the sizes its header declares: limits.file_bytes
+    (default 52428800), limits.pixels (default 50000000, each page and each output; a 48-megapixel photo fits),
+    limits.side (default 65535) and limits.pages (default 100). They are set by the Gear's configuration (gear.yaml
+    config limits) and cannot be raised by a request. A page needs about 12 bytes of memory per pixel while it is
+    processed, so the default limit keeps one page under about 600 MB; pages are processed one at a time.
+
+    Coordinates are in pixels of the image a step receives, x to the right and y down from the top-left corner of the
+    top-left pixel (a pixel's centre is at +0.5). A quadrilateral lists its corners as the page shows them: top
+    left, top right, bottom right, bottom left. Angles are in degrees, counter-clockwise on the screen positive.
+
+    The time budget (Gear-Timeout) is checked while every step runs: when it is spent the request ends with
+    gear.timeout and nothing is returned.
   license:
     name: Apache-2.0
-paths: {}
+paths:
+  /process:
+    post:
+      operationId: process
+      summary: Straighten, crop and clean document pages
+      description: |
+        Each step runs only when the request has it, in this fixed order, each on the result of the one before:
+        rotate (quarter turns), crop (perspective correction from four corners, given or detected), deskew (the
+        skew of the text lines, measured and undone), shadow (background normalisation: uneven light, shadows and
+        paper colour become white), denoise (median filter), enhance (contrast) and binarize (black ink on white).
+        The result reports what each step found and did. A crop whose page cannot be found leaves the page as it
+        was and says why (crop.applied false); a deskew whose angle cannot be measured with confidence leaves it
+        unrotated (deskew.applied false).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProcessRequest'}
+      responses:
+        '200':
+          description: One result per image
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: {$ref: '#/components/schemas/ProcessResult'}
+        default: {$ref: '#/components/responses/Problem'}
+  /page/detect:
+    post:
+      operationId: detectPage
+      summary: Find the quadrilateral of the page in photos of documents, and cut it out
+      description: |
+        Finds the four straight edges of a page against its background and gives the corners with a confidence: the
+        share of the visible perimeter where the image has an edge along the quadrilateral. A corner outside the
+        image (a page cut by the frame) is extrapolated from the two edges that meet there. Below min_confidence, or
+        when no four edges enclose a page (a flatbed scan whose page fills the image, a page whose colour matches
+        its background), the page is not found and the reason is given instead of corners; no guess is returned. With
+        crop true a found page is also cut out and rectified to a rectangle, as process's crop step does.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DetectPageRequest'}
+      responses:
+        '200':
+          description: One result per image
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: {$ref: '#/components/schemas/DetectPageResult'}
+        default: {$ref: '#/components/responses/Problem'}
+  /quality:
+    post:
+      operationId: assessQuality
+      summary: Judge whether document images are usable (blur, glare, occlusion, incompleteness)
+      description: |
+        Each page gets four scores from 0 (none) to 1 and is acceptable when every score is at most its threshold;
+        reasons lists the checks over their thresholds. The scores are taken over the page found as detectPage finds
+        it, or over the whole image when there is none (a scan).
+
+        - blur: the blur effect of Crété-Roffet et al. (2007), as scikit-image 0.26 measure.blur_effect computes it
+          (a window of 11 pixels), on the gray page scaled down to at most 2000 pixels on its longer side, the
+          resolution text needs to stay legible on a page. sharpness is the variance of the Laplacian on the same
+          image (Pech-Pacheco et al. 2000), given for information.
+        - glare: the share of the page washed out by specular highlights: pixels clipped to white in every channel
+          and at least 12 levels brighter than the page's paper, in patches of at least 0.05 % of the page. A page
+          whose paper is itself almost white (a scan) cannot show glare and scores 0.
+        - occlusion: the share of the page covered by solid objects entering from its edge (fingers, clips, other
+          sheets): regions that differ from the paper and stay after an opening with a square of 4 % of the page's
+          shorter side, which removes text and lines, and that touch the page's edge.
+        - incomplete: with a page found, the share of its perimeter that lies outside the image; without one, the
+          longest share of a side of the image along which content (ink darker than the paper) touches it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AssessQualityRequest'}
+      responses:
+        '200':
+          description: One result per image
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: {$ref: '#/components/schemas/QualityResult'}
+        default: {$ref: '#/components/responses/Problem'}
 components:
   responses:
     Problem:
@@ -26,3 +148,340 @@ components:
           type: boolean
           description: True when the same request may succeed later (unavailable, timed out); false when it never will
         detail: {type: string}
+    Images:
+      type: array
+      minItems: 1
+      maxItems: 20
+      items: {type: string, maxLength: 70000000, description: An image file in base64}
+    Pages:
+      type: array
+      minItems: 1
+      maxItems: 1000
+      items: {type: integer, minimum: 1}
+      description: Pages to use, counted from 1; default all
+    Rotate:
+      type: integer
+      enum: [0, 90, 180, 270]
+      description: Degrees to turn the page clockwise before anything else, after the EXIF orientation; default 0
+    Output:
+      type: object
+      description: How result images are written; the format defaults to png
+      properties:
+        format: {$ref: '#/components/schemas/OutputFormat'}
+        quality:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: For jpeg, webp, avif and heic; default 85 (jpeg), 80 (webp), 60 (avif and heic)
+        lossless:
+          type: boolean
+          description: For webp (png, tiff and bmp are always lossless); default false
+    OutputFormat:
+      type: string
+      enum: [jpeg, png, webp, avif, heic, tiff, bmp]
+      description: heic only in a build with the image Gear's build tag heic, otherwise the page reports unsupported
+    InputFormat:
+      type: string
+      description: The format the file was recognised as; the set grows, clients treat an unknown value as "other"
+      x-extensible-enum: [jpeg, png, webp, avif, heic, tiff, bmp, raw, svg]
+    ValueProblem:
+      type: string
+      description: |
+        What is wrong with one image or page: format (not a format this Gear reads), corrupt (damaged or cut short),
+        unsupported (a feature of the file its decoder does not handle; svg, which has no pixels to scan), bytes
+        (over limits.file_bytes), pixels (a page or an output over limits.pixels or limits.side), pages (over
+        limits.pages), page (a page asked for that the file does not have), output (the output format cannot hold an
+        image of this size). The set grows: clients treat an unknown value as "cannot be used for another reason".
+      x-extensible-enum: [format, corrupt, unsupported, bytes, pixels, pages, page, output]
+    OutImage:
+      type: object
+      required: [data, format, width, height, bytes]
+      properties:
+        data: {type: string, description: The file in base64}
+        format: {$ref: '#/components/schemas/OutputFormat'}
+        width: {type: integer}
+        height: {type: integer}
+        bytes: {type: integer, description: Size of the file}
+    Point:
+      type: object
+      required: [x, y]
+      properties:
+        x: {type: number, minimum: -1000000, maximum: 1000000}
+        y: {type: number, minimum: -1000000, maximum: 1000000}
+    Quad:
+      type: array
+      minItems: 4
+      maxItems: 4
+      items: {$ref: '#/components/schemas/Point'}
+      description: Top left, top right, bottom right, bottom left, as the page shows them
+    PageReason:
+      type: string
+      description: |
+        Why no page was found: no_boundary (no four straight edges enclose a page: it fills the image, or its colour
+        matches the background), low_confidence (the best quadrilateral has edges along less of its perimeter than
+        min_confidence asks). The set grows: clients treat an unknown value as "not found".
+      x-extensible-enum: [no_boundary, low_confidence]
+    Found:
+      type: object
+      required: [found, confidence]
+      description: The page found, or why there is none
+      properties:
+        found: {type: boolean}
+        corners: {$ref: '#/components/schemas/Quad'}
+        confidence:
+          type: number
+          description: From 0 to 1, the share of the visible perimeter along which the image has the page's edge; 0 without a candidate
+        reason: {$ref: '#/components/schemas/PageReason'}
+    ProcessRequest:
+      type: object
+      required: [images]
+      properties:
+        images: {$ref: '#/components/schemas/Images'}
+        pages: {$ref: '#/components/schemas/Pages'}
+        rotate: {$ref: '#/components/schemas/Rotate'}
+        crop: {$ref: '#/components/schemas/CropStep'}
+        deskew: {$ref: '#/components/schemas/DeskewStep'}
+        shadow: {$ref: '#/components/schemas/ShadowStep'}
+        denoise: {$ref: '#/components/schemas/DenoiseStep'}
+        enhance: {$ref: '#/components/schemas/EnhanceStep'}
+        binarize: {$ref: '#/components/schemas/BinarizeStep'}
+        output: {$ref: '#/components/schemas/Output'}
+    CropStep:
+      type: object
+      description: |
+        Perspective correction: the quadrilateral is mapped onto a rectangle by the homography through its four
+        corners, sampled bilinearly. Its aspect ratio is recovered from the perspective as Zhang and He (2007) do for
+        a pinhole camera with its principal point at the image centre; when the corners are nearly a parallelogram
+        (a scan, a photo from straight above) the mean lengths of opposite sides give it. The height is the longer
+        of the left and right sides, so the page keeps about the resolution it had. Parts of the rectangle outside
+        the image are white.
+      properties:
+        corners:
+          allOf: [{$ref: '#/components/schemas/Quad'}]
+          description: The page's corners; default found as detectPage finds them
+        min_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: For corners found, as detectPage's; default 0.5
+        width: {type: integer, minimum: 1, maximum: 65535, description: The rectangle's width; with height, instead of the size found}
+        height: {type: integer, minimum: 1, maximum: 65535, description: The rectangle's height; with width, instead of the size found}
+    DeskewStep:
+      type: object
+      description: |
+        The skew is the angle at which the projection of the ink onto a line across the text lines is sharpest
+        (Postl 1986; the sum of squared differences of neighbouring bins, as Bloomberg et al. 1995 use in
+        Leptonica): searched in steps of 1° within ±max_angle, then of 0.05° around the best, both across horizontal
+        lines and across vertical ones (vertical CJK text, or a page turned by a quarter), on the page scaled to at
+        most 1600 pixels on its longer side and binarised. It works for any script laid out in lines. The page is
+        turned back about its centre, bilinearly, on a canvas grown to keep every corner, filled with the paper's
+        colour. Whether a page is upside down cannot be told without reading it, so turns of 90° and 180° are left
+        to rotate.
+      properties:
+        max_angle: {type: number, minimum: 0.5, maximum: 45, description: The largest skew looked for; default 45}
+        min_angle:
+          type: number
+          minimum: 0
+          maximum: 5
+          description: Skews smaller than this are left alone, as turning a page resamples it; default 0.05
+        min_confidence: {type: number, minimum: 0, maximum: 1, description: Below this the page is not turned; default 0.3}
+    ShadowStep:
+      type: object
+      description: |
+        Background normalisation (as Leptonica's pixBackgroundNorm): the paper's brightness is estimated in each
+        channel by a closing (a maximum then a minimum filter) of window pixels, which removes ink narrower than
+        the window, smoothed by a box of the same size, on the page scaled down by up to 8 times; each pixel is
+        divided by it, so shadows, uneven light and the paper's tint become white and ink keeps its contrast.
+      properties:
+        window:
+          type: integer
+          minimum: 3
+          maximum: 4001
+          description: |
+            Ink and drawings narrower than this many pixels are kept; wider dark areas are taken for background and
+            lightened. Default 4 % of the page's shorter side (about two lines of 12-point text), at least 15
+    DenoiseStep:
+      type: object
+      description: A median filter (Huang et al. 1979) over a square of 2 radius + 1 pixels in each channel; it removes specks and salt-and-pepper noise smaller than the radius and keeps edges
+      properties:
+        radius: {type: integer, minimum: 1, maximum: 5, description: Default 1 (3 by 3 pixels)}
+    EnhanceStep:
+      type: object
+      description: |
+        Contrast on the luma (ITU-R BT.601, the chroma kept): stretch maps the low and high percentiles linearly to
+        black and white; clahe is contrast-limited adaptive histogram equalisation (Zuiderveld 1994) on tiles by
+        tiles tiles, each tile's histogram clipped at clip_limit times its mean bin, interpolated bilinearly
+        between tiles.
+      properties:
+        method:
+          type: string
+          enum: [stretch, clahe]
+          description: Default stretch, which keeps paper uniform; clahe lifts faint detail but also paper texture
+        low: {type: number, minimum: 0, maximum: 50, description: For stretch, the percentile that becomes black; default 1}
+        high: {type: number, minimum: 50, maximum: 100, description: For stretch, the percentile that becomes white; default 99}
+        clip_limit: {type: number, minimum: 1, maximum: 100, description: For clahe; default 2}
+        tiles: {type: integer, minimum: 1, maximum: 64, description: For clahe, tiles across each side; default 8}
+    BinarizeStep:
+      type: object
+      description: |
+        Black ink on white paper from the gray page (ITU-R BT.601 luma). otsu is one threshold for the whole page
+        (Otsu 1979); sauvola is a threshold for each pixel from the mean m and standard deviation s of the window
+        around it, m (1 + k (s / 128 − 1)) (Sauvola and Pietikäinen 2000), which follows uneven light; wolf is
+        (1 − k) m + k M + k (s / R) (m − M) with M the page's darkest value and R its largest s (Wolf and Jolion
+        2004), which also keeps faint ink on low-contrast pages. Windows at the page's edges hold only the pixels
+        inside it.
+      properties:
+        method:
+          type: string
+          enum: [otsu, sauvola, wolf]
+          description: Default sauvola
+        window:
+          type: integer
+          minimum: 3
+          maximum: 4001
+          description: For sauvola and wolf, the side of the window, made odd; default 2 % of the page's shorter side, at least 15
+        k: {type: number, minimum: 0.01, maximum: 1, description: For sauvola and wolf; default 0.2 (sauvola) and 0.5 (wolf)}
+    ProcessResult:
+      type: object
+      required: [valid, problems, pages]
+      properties:
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        input: {$ref: '#/components/schemas/InputFormat'}
+        pages:
+          type: array
+          items: {$ref: '#/components/schemas/ProcessedPage'}
+    ProcessedPage:
+      type: object
+      required: [page, valid, problems]
+      properties:
+        page: {type: integer, description: Counted from 1}
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        image: {$ref: '#/components/schemas/OutImage'}
+        crop: {$ref: '#/components/schemas/CropReport'}
+        deskew: {$ref: '#/components/schemas/DeskewReport'}
+        binarize: {$ref: '#/components/schemas/BinarizeReport'}
+    CropReport:
+      type: object
+      required: [applied, found]
+      properties:
+        applied: {type: boolean, description: The page was rectified}
+        found: {$ref: '#/components/schemas/Found'}
+    DeskewReport:
+      type: object
+      required: [applied, angle, confidence, lines]
+      properties:
+        applied: {type: boolean, description: The page was turned}
+        angle: {type: number, description: The skew of the text lines; the page was turned by its negative}
+        confidence:
+          type: number
+          description: From 0 to 1, how much sharper the projection is at the angle found than on average over the angles searched; 0 for a page without ink
+        lines:
+          type: string
+          enum: [horizontal, vertical]
+          description: Which way the text lines run once the skew is undone
+    BinarizeReport:
+      type: object
+      required: [method]
+      properties:
+        method: {type: string, enum: [otsu, sauvola, wolf]}
+        threshold: {type: integer, description: For otsu, the gray level at and below which pixels are ink}
+        window: {type: integer, description: For sauvola and wolf, the window used}
+        k: {type: number, description: For sauvola and wolf, the k used}
+    DetectPageRequest:
+      type: object
+      required: [images]
+      properties:
+        images: {$ref: '#/components/schemas/Images'}
+        pages: {$ref: '#/components/schemas/Pages'}
+        rotate: {$ref: '#/components/schemas/Rotate'}
+        min_confidence: {type: number, minimum: 0, maximum: 1, description: Default 0.5}
+        crop: {type: boolean, description: Also cut out and rectify each page found; default false}
+        output: {$ref: '#/components/schemas/Output'}
+    DetectPageResult:
+      type: object
+      required: [valid, problems, pages]
+      properties:
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        input: {$ref: '#/components/schemas/InputFormat'}
+        pages:
+          type: array
+          items: {$ref: '#/components/schemas/DetectedPage'}
+    DetectedPage:
+      type: object
+      required: [page, valid, problems, width, height, found]
+      properties:
+        page: {type: integer, description: Counted from 1}
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        width: {type: integer, description: The image's width the corners refer to}
+        height: {type: integer, description: The image's height the corners refer to}
+        found: {$ref: '#/components/schemas/Found'}
+        image: {$ref: '#/components/schemas/OutImage'}
+    AssessQualityRequest:
+      type: object
+      required: [images]
+      properties:
+        images: {$ref: '#/components/schemas/Images'}
+        pages: {$ref: '#/components/schemas/Pages'}
+        rotate: {$ref: '#/components/schemas/Rotate'}
+        thresholds: {$ref: '#/components/schemas/Thresholds'}
+        min_confidence: {type: number, minimum: 0, maximum: 1, description: For finding the page, as detectPage's; default 0.5}
+    Thresholds:
+      type: object
+      description: The highest score each check accepts
+      properties:
+        blur: {type: number, minimum: 0, maximum: 1, description: Default 0.35}
+        glare: {type: number, minimum: 0, maximum: 1, description: Default 0.01}
+        occlusion: {type: number, minimum: 0, maximum: 1, description: Default 0.01}
+        incomplete: {type: number, minimum: 0, maximum: 1, description: Default 0.02}
+    QualityReason:
+      type: string
+      description: A check over its threshold. The set grows with new checks; clients treat an unknown value as "not usable for another reason"
+      x-extensible-enum: [blur, glare, occlusion, incomplete]
+    Scores:
+      type: object
+      required: [blur, glare, occlusion, incomplete]
+      properties:
+        blur: {type: number}
+        glare: {type: number}
+        occlusion: {type: number}
+        incomplete: {type: number}
+    QualityResult:
+      type: object
+      required: [valid, problems, pages]
+      properties:
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        input: {$ref: '#/components/schemas/InputFormat'}
+        pages:
+          type: array
+          items: {$ref: '#/components/schemas/AssessedPage'}
+    AssessedPage:
+      type: object
+      required: [page, valid, problems]
+      properties:
+        page: {type: integer, description: Counted from 1}
+        valid: {type: boolean}
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/ValueProblem'}
+        acceptable: {type: boolean, description: Every score is at most its threshold}
+        reasons:
+          type: array
+          items: {$ref: '#/components/schemas/QualityReason'}
+        scores: {$ref: '#/components/schemas/Scores'}
+        sharpness: {type: number, description: Variance of the Laplacian of the gray page at the scale blur is taken at}
+        found: {$ref: '#/components/schemas/Found'}
