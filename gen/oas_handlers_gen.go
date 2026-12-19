@@ -43,15 +43,17 @@ func (c *codeRecorder) Unwrap() http.ResponseWriter {
 //     computes it (a window of 11 pixels), on the gray page scaled down to at most 2000 pixels on its
 //     longer side, the resolution text needs to stay legible on a page. sharpness is the variance of
 //     the Laplacian on the same image (Pech-Pacheco et al. 2000), given for information.
-//   - glare: the share of the page washed out by specular highlights: pixels clipped to white in every
-//     channel and at least 12 levels brighter than the page's paper, in patches of at least 0.05 % of
-//     the page. A page whose paper is itself almost white (a scan) cannot show glare and scores 0.
+//   - glare: the share of the page washed out by specular highlights: nearly white pixels (luma at
+//     least 245, channels within 30 levels of each other) at least 12 levels brighter than the page's
+//     paper, in patches of at least 0.05 % of the page. A page whose paper is itself almost white (a
+//     scan, paper at 243 or above) cannot show glare and scores 0.
 //   - occlusion: the share of the page covered by solid objects entering from its edge (fingers, clips,
 //     other sheets): regions that differ from the paper and stay after an opening with a square of 4 %
 //     of the page's shorter side, which removes text and lines, and that touch the page's edge.
 //   - incomplete: with a page found, the share of its perimeter that lies outside the image; without
-//     one, the longest share of a side of the image along which content (ink darker than the paper)
-//     touches it.
+//     one, the longest share of a side of the image along which ink touches it, once shadows and uneven
+//     light are normalised away as the shadow step does (a side dark along more than 90 % of it is
+//     taken for a scanner's lid and skipped).
 //
 // POST /quality
 func (s *Server) handleAssessQualityRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
