@@ -1,0 +1,196 @@
+# power profile: performance (was performance)
+# go version go1.27.5 linux/amd64; 12th Gen Intel(R) Core(TM) i5-12450H; 7.0.0-42-generic
+# commit 2a7c8da; 2026-12-19T04:09:17Z
+# parts: 纠偏, 透视矫正, 去噪, 增强, 二值化, 去阴影, 模糊判定; load: true; round 2 of 2
+goos: linux
+goarch: amd64
+pkg: github.com/ZhijieGears/scan/bench/compare
+cpu: 12th Gen Intel(R) Core(TM) i5-12450H
+BenchmarkParts/纠偏/c0-12          	       8	   3639597 B/value	        79.65 allocs/value	  13125023 cpu-ns/value	  12991486 ns/value
+BenchmarkParts/纠偏/c0-12          	       8	   3639596 B/value	        79.64 allocs/value	  13135580 cpu-ns/value	  13018523 ns/value
+BenchmarkParts/纠偏/c0-12          	       7	   3639596 B/value	        79.64 allocs/value	  13098351 cpu-ns/value	  12993167 ns/value
+BenchmarkParts/纠偏/c0-12          	       8	   3639596 B/value	        79.64 allocs/value	  13076875 cpu-ns/value	  12954382 ns/value
+BenchmarkParts/纠偏/c0-12          	       8	   3639596 B/value	        79.64 allocs/value	  13068193 cpu-ns/value	  12947217 ns/value
+BenchmarkParts/纠偏/c1-12          	       5	    923813 B/value	        16.82 allocs/value	  21981255 cpu-ns/value	  21867492 ns/value
+BenchmarkParts/纠偏/c1-12          	       5	    923813 B/value	        16.82 allocs/value	  21907364 cpu-ns/value	  21800215 ns/value
+BenchmarkParts/纠偏/c1-12          	       5	    923813 B/value	        16.82 allocs/value	  21934364 cpu-ns/value	  21824026 ns/value
+BenchmarkParts/纠偏/c1-12          	       5	    923813 B/value	        16.82 allocs/value	  21922855 cpu-ns/value	  21818667 ns/value
+BenchmarkParts/纠偏/c1-12          	       5	    923813 B/value	        16.82 allocs/value	  21893109 cpu-ns/value	  21791079 ns/value
+BenchmarkParts/透视矫正/c0-12                 	      26	   8163392 B/value	         2.000 allocs/value	  23191942 cpu-ns/value	  23043357 ns/value
+BenchmarkParts/透视矫正/c0-12                 	      25	   8163392 B/value	         2.000 allocs/value	  23344800 cpu-ns/value	  23071150 ns/value
+BenchmarkParts/透视矫正/c0-12                 	      26	   8163392 B/value	         2.000 allocs/value	  23363423 cpu-ns/value	  23117546 ns/value
+BenchmarkParts/透视矫正/c0-12                 	      25	   8163392 B/value	         2.000 allocs/value	  23475020 cpu-ns/value	  23212759 ns/value
+BenchmarkParts/透视矫正/c0-12                 	      25	   8163392 B/value	         2.000 allocs/value	  23372900 cpu-ns/value	  23130527 ns/value
+BenchmarkParts/透视矫正/c1-12                 	       5	  57329315 B/value	   6153606 allocs/value	 124714200 cpu-ns/value	 122562509 ns/value
+BenchmarkParts/透视矫正/c1-12                 	       5	  57329315 B/value	   6153606 allocs/value	 124238000 cpu-ns/value	 122345968 ns/value
+BenchmarkParts/透视矫正/c1-12                 	       4	  57329312 B/value	   6153606 allocs/value	 127629000 cpu-ns/value	 125980662 ns/value
+BenchmarkParts/透视矫正/c1-12                 	       5	  57329320 B/value	   6153606 allocs/value	 124222900 cpu-ns/value	 122299987 ns/value
+BenchmarkParts/透视矫正/c1-12                 	       5	  57329884 B/value	   6153607 allocs/value	 124444800 cpu-ns/value	 122656577 ns/value
+BenchmarkParts/透视矫正/c2-12                 	      12	   9220560 B/value	       119.0 allocs/value	  47576042 cpu-ns/value	  46882062 ns/value
+BenchmarkParts/透视矫正/c2-12                 	      13	   9220560 B/value	       119.0 allocs/value	  46839962 cpu-ns/value	  46506770 ns/value
+BenchmarkParts/透视矫正/c2-12                 	      13	   9220560 B/value	       119.0 allocs/value	  46756346 cpu-ns/value	  46449211 ns/value
+BenchmarkParts/透视矫正/c2-12                 	      13	   9220560 B/value	       119.0 allocs/value	  46742077 cpu-ns/value	  46389566 ns/value
+BenchmarkParts/透视矫正/c2-12                 	      13	   9220560 B/value	       119.0 allocs/value	  46850385 cpu-ns/value	  46503907 ns/value
+BenchmarkParts/去噪/c0-12                   	      12	  17426112 B/value	         5.000 allocs/value	  51662875 cpu-ns/value	  51493677 ns/value
+BenchmarkParts/去噪/c0-12                   	      12	  17426112 B/value	         5.000 allocs/value	  51872375 cpu-ns/value	  51307072 ns/value
+BenchmarkParts/去噪/c0-12                   	      12	  17426112 B/value	         5.000 allocs/value	  51664958 cpu-ns/value	  51093888 ns/value
+BenchmarkParts/去噪/c0-12                   	      10	  17426112 B/value	         5.000 allocs/value	  52099000 cpu-ns/value	  51509355 ns/value
+BenchmarkParts/去噪/c0-12                   	      12	  17426112 B/value	         5.000 allocs/value	  52138708 cpu-ns/value	  51716228 ns/value
+BenchmarkParts/去噪/c1-12                   	       6	  17419640 B/value	        99.92 allocs/value	 995557667 cpu-ns/value	  98993675 ns/value
+BenchmarkParts/去噪/c1-12                   	       6	  17418587 B/value	        97.67 allocs/value	1021549750 cpu-ns/value	  93125706 ns/value
+BenchmarkParts/去噪/c1-12                   	       6	  17417784 B/value	        96.17 allocs/value	1029548083 cpu-ns/value	  93090043 ns/value
+BenchmarkParts/去噪/c1-12                   	       6	  17417556 B/value	        95.92 allocs/value	1034237500 cpu-ns/value	  93748235 ns/value
+BenchmarkParts/去噪/c1-12                   	       6	  17416744 B/value	        94.00 allocs/value	1016637917 cpu-ns/value	  96178629 ns/value
+BenchmarkParts/去噪/c2-12                   	       6	 243729879 B/value	   4351238 allocs/value	 944509083 cpu-ns/value	  88106865 ns/value
+BenchmarkParts/去噪/c2-12                   	       6	 243729844 B/value	   4351237 allocs/value	 938522500 cpu-ns/value	  89136107 ns/value
+BenchmarkParts/去噪/c2-12                   	       6	 243729345 B/value	   4351236 allocs/value	 948489250 cpu-ns/value	  91080380 ns/value
+BenchmarkParts/去噪/c2-12                   	       6	 243728460 B/value	   4351234 allocs/value	 952868750 cpu-ns/value	  91940086 ns/value
+BenchmarkParts/去噪/c2-12                   	       6	 243729709 B/value	   4351237 allocs/value	 963456917 cpu-ns/value	  89537438 ns/value
+BenchmarkParts/去噪/c3-12                   	       1	 791930672 B/value	  30458407 allocs/value	1271299500 cpu-ns/value	1220749926 ns/value
+BenchmarkParts/去噪/c3-12                   	       1	 791930672 B/value	  30458407 allocs/value	1287313500 cpu-ns/value	1235280756 ns/value
+BenchmarkParts/去噪/c3-12                   	       1	 791930672 B/value	  30458407 allocs/value	1262130500 cpu-ns/value	1211515576 ns/value
+BenchmarkParts/去噪/c3-12                   	       1	 791930672 B/value	  30458407 allocs/value	1272941000 cpu-ns/value	1222982044 ns/value
+BenchmarkParts/去噪/c3-12                   	       1	 791930672 B/value	  30458407 allocs/value	1250204500 cpu-ns/value	1200331855 ns/value
+BenchmarkParts/去噪/c4-12                   	       2	  17408360 B/value	        15.00 allocs/value	 465927250 cpu-ns/value	 463511178 ns/value
+BenchmarkParts/去噪/c4-12                   	       2	  17408360 B/value	        15.00 allocs/value	 461784250 cpu-ns/value	 460016906 ns/value
+BenchmarkParts/去噪/c4-12                   	       2	  17408360 B/value	        15.00 allocs/value	 451054750 cpu-ns/value	 449835947 ns/value
+BenchmarkParts/去噪/c4-12                   	       2	  17408360 B/value	        15.00 allocs/value	 450719750 cpu-ns/value	 449388147 ns/value
+BenchmarkParts/去噪/c4-12                   	       2	  17408360 B/value	        15.00 allocs/value	 448794000 cpu-ns/value	 447569840 ns/value
+BenchmarkParts/去噪/c5-12                   	      24	  17605040 B/value	        21.00 allocs/value	  25749333 cpu-ns/value	  25125681 ns/value
+BenchmarkParts/去噪/c5-12                   	      24	  17605040 B/value	        21.00 allocs/value	  26230354 cpu-ns/value	  25271119 ns/value
+BenchmarkParts/去噪/c5-12                   	      25	  17605040 B/value	        21.00 allocs/value	  26046140 cpu-ns/value	  25184085 ns/value
+BenchmarkParts/去噪/c5-12                   	      24	  17605040 B/value	        21.00 allocs/value	  26801729 cpu-ns/value	  25798555 ns/value
+BenchmarkParts/去噪/c5-12                   	      25	  17605040 B/value	        21.00 allocs/value	  26369700 cpu-ns/value	  25464397 ns/value
+BenchmarkParts/增强/c0-12                   	      16	  12033131 B/value	         6.667 allocs/value	  21940750 cpu-ns/value	  21542396 ns/value
+BenchmarkParts/增强/c0-12                   	      19	  12033131 B/value	         6.667 allocs/value	  22365719 cpu-ns/value	  21986476 ns/value
+BenchmarkParts/增强/c0-12                   	      18	  12033131 B/value	         6.667 allocs/value	  21805981 cpu-ns/value	  21542837 ns/value
+BenchmarkParts/增强/c0-12                   	      19	  12033131 B/value	         6.667 allocs/value	  22009807 cpu-ns/value	  21571050 ns/value
+BenchmarkParts/增强/c0-12                   	      18	  12033131 B/value	         6.667 allocs/value	  21973593 cpu-ns/value	  21679036 ns/value
+BenchmarkParts/增强/c1-12                   	      12	   7204544 B/value	       130.0 allocs/value	  33742694 cpu-ns/value	  33237942 ns/value
+BenchmarkParts/增强/c1-12                   	      12	   7204544 B/value	       130.0 allocs/value	  33747167 cpu-ns/value	  33292942 ns/value
+BenchmarkParts/增强/c1-12                   	      12	   7204544 B/value	       130.0 allocs/value	  33436250 cpu-ns/value	  33064744 ns/value
+BenchmarkParts/增强/c1-12                   	      12	   7204544 B/value	       130.0 allocs/value	  33516556 cpu-ns/value	  33185009 ns/value
+BenchmarkParts/增强/c1-12                   	      12	   7204544 B/value	       130.0 allocs/value	  33453389 cpu-ns/value	  33028888 ns/value
+BenchmarkParts/二值化/c0-12                  	      21	   2326800 B/value	         7.000 allocs/value	  13590250 cpu-ns/value	  13444966 ns/value
+BenchmarkParts/二值化/c0-12                  	      21	   2326800 B/value	         7.000 allocs/value	  13593095 cpu-ns/value	  13456959 ns/value
+BenchmarkParts/二值化/c0-12                  	      21	   2326800 B/value	         7.000 allocs/value	  13594310 cpu-ns/value	  13408773 ns/value
+BenchmarkParts/二值化/c0-12                  	      20	   2326800 B/value	         7.000 allocs/value	  13623850 cpu-ns/value	  13424604 ns/value
+BenchmarkParts/二值化/c0-12                  	      22	   2326800 B/value	         7.000 allocs/value	  13581159 cpu-ns/value	  13404344 ns/value
+BenchmarkParts/二值化/c1-12                  	       9	   4591952 B/value	        14.00 allocs/value	  31310806 cpu-ns/value	  31104192 ns/value
+BenchmarkParts/二值化/c1-12                  	       9	   4591952 B/value	        14.00 allocs/value	  31796667 cpu-ns/value	  31477781 ns/value
+BenchmarkParts/二值化/c1-12                  	       9	   4591952 B/value	        14.00 allocs/value	  31704111 cpu-ns/value	  31442739 ns/value
+BenchmarkParts/二值化/c1-12                  	       9	   4591952 B/value	        14.00 allocs/value	  31915889 cpu-ns/value	  31627461 ns/value
+BenchmarkParts/二值化/c1-12                  	       9	   4591952 B/value	        14.00 allocs/value	  31682611 cpu-ns/value	  31389926 ns/value
+BenchmarkParts/去阴影/c0-12                  	      10	  18663216 B/value	        29.00 allocs/value	  56328950 cpu-ns/value	  56211672 ns/value
+BenchmarkParts/去阴影/c0-12                  	      10	  18663216 B/value	        29.00 allocs/value	  56804250 cpu-ns/value	  55898306 ns/value
+BenchmarkParts/去阴影/c0-12                  	      10	  18663216 B/value	        29.00 allocs/value	  56495250 cpu-ns/value	  55652741 ns/value
+BenchmarkParts/去阴影/c0-12                  	      10	  18663216 B/value	        29.00 allocs/value	  56896950 cpu-ns/value	  55857476 ns/value
+BenchmarkParts/去阴影/c0-12                  	      10	  18663216 B/value	        29.00 allocs/value	  56492200 cpu-ns/value	  55685080 ns/value
+BenchmarkParts/去阴影/c1-12                  	       6	  17408360 B/value	        15.00 allocs/value	 102292083 cpu-ns/value	 101113117 ns/value
+BenchmarkParts/去阴影/c1-12                  	       6	  17408360 B/value	        15.00 allocs/value	 102691750 cpu-ns/value	 101484828 ns/value
+BenchmarkParts/去阴影/c1-12                  	       6	  17408360 B/value	        15.00 allocs/value	 101667917 cpu-ns/value	 100861553 ns/value
+BenchmarkParts/去阴影/c1-12                  	       5	  17408360 B/value	        15.00 allocs/value	 101750100 cpu-ns/value	 100876352 ns/value
+BenchmarkParts/去阴影/c1-12                  	       6	  17408360 B/value	        15.00 allocs/value	 101154417 cpu-ns/value	 100445328 ns/value
+BenchmarkParts/去阴影/c2-12                  	       2	  77596608 B/value	      5547 allocs/value	 390404500 cpu-ns/value	 388949646 ns/value
+BenchmarkParts/去阴影/c2-12                  	       2	  77596608 B/value	      5547 allocs/value	 393348500 cpu-ns/value	 390648494 ns/value
+BenchmarkParts/去阴影/c2-12                  	       2	  77596608 B/value	      5547 allocs/value	 390637500 cpu-ns/value	 387757575 ns/value
+BenchmarkParts/去阴影/c2-12                  	       2	  77596608 B/value	      5547 allocs/value	 392127500 cpu-ns/value	 388798362 ns/value
+BenchmarkParts/去阴影/c2-12                  	       2	  77596608 B/value	      5547 allocs/value	 392404250 cpu-ns/value	 389470953 ns/value
+BenchmarkParts/模糊判定/c0-12                 	      16	   8076406 B/value	         4.000 allocs/value	  10530054 cpu-ns/value	  10272596 ns/value
+BenchmarkParts/模糊判定/c0-12                 	      16	   8076406 B/value	         4.000 allocs/value	  10471714 cpu-ns/value	  10288658 ns/value
+BenchmarkParts/模糊判定/c0-12                 	      16	   8076406 B/value	         4.000 allocs/value	  10426214 cpu-ns/value	  10272611 ns/value
+BenchmarkParts/模糊判定/c0-12                 	      16	   8076406 B/value	         4.000 allocs/value	  10470518 cpu-ns/value	  10300639 ns/value
+BenchmarkParts/模糊判定/c0-12                 	      16	   8076406 B/value	         4.000 allocs/value	  10525357 cpu-ns/value	  10361730 ns/value
+PASS
+ok  	github.com/ZhijieGears/scan/bench/compare	155.683s
+native	纠偏	deskew	cases 11/11
+native	纠偏	deskew	value 384722701 384632916 41121152
+native	纠偏	deskew	value 382595612 382532571 41121152
+native	纠偏	deskew	value 385180601 385103511 41121152
+native	纠偏	deskew	value 388020438 387946976 41121152
+native	纠偏	deskew	value 394938725 394857424 41121152
+native	纠偏	Leptonica	cases 11/11
+native	纠偏	Leptonica	value 11141972 11140218 2183138
+native	纠偏	Leptonica	value 11167723 11165453 2183138
+native	纠偏	Leptonica	value 11140749 11140794 2183138
+native	纠偏	Leptonica	value 11101250 11101279 2183138
+native	纠偏	Leptonica	value 11189206 11187667 2183138
+native	透视矫正	OpenCV	cases 2/2
+native	透视矫正	OpenCV	value 4956305 4955591 5951446
+native	透视矫正	OpenCV	value 4834390 4834901 5951446
+native	透视矫正	OpenCV	value 4806679 4807054 5951446
+native	透视矫正	OpenCV	value 4811910 4812488 5951446
+native	透视矫正	OpenCV	value 4808394 4808830 5951446
+native	透视矫正	scikit-image	cases 2/2
+native	透视矫正	scikit-image	value 367313160 367273108 239614154
+native	透视矫正	scikit-image	value 345135627 345099630 239614154
+native	透视矫正	scikit-image	value 341703355 341599900 239614154
+native	透视矫正	scikit-image	value 346085827 346044958 239614154
+native	透视矫正	scikit-image	value 350777098 350729918 239614154
+native	去噪	OpenCV	cases 2/2
+native	去噪	OpenCV	value 1693032 1692404 12700848
+native	去噪	OpenCV	value 1689414 1689596 12700848
+native	去噪	OpenCV	value 1841637 1842047 12700848
+native	去噪	OpenCV	value 1722187 1722639 12700848
+native	去噪	OpenCV	value 1716002 1716223 12700848
+native	去噪	scikit-image	cases 2/2
+native	去噪	scikit-image	value 376279834 376246550 25402164
+native	去噪	scikit-image	value 376495126 376456053 25402164
+native	去噪	scikit-image	value 377352019 377243146 25402164
+native	去噪	scikit-image	value 376820958 376773025 25402164
+native	去噪	scikit-image	value 377287679 377185195 25402164
+native	增强	OpenCV	cases 3/3
+native	增强	OpenCV	value 12268591 12268429 5644965
+native	增强	OpenCV	value 12198125 12198453 5644965
+native	增强	OpenCV	value 12191906 12192262 5644965
+native	增强	OpenCV	value 12194219 12194436 5644965
+native	增强	OpenCV	value 12200421 12200681 5644965
+native	二值化	doxa	cases 4/4
+native	二值化	doxa	value 6507187 6506959 2116982
+native	二值化	doxa	value 6501317 6501540 2116982
+native	二值化	doxa	value 6488202 6488332 2116982
+native	二值化	doxa	value 6475943 6474231 2116982
+native	二值化	doxa	value 6481547 6481682 2116982
+native	去阴影	OpenCV	cases 2/2
+native	去阴影	OpenCV	value 58491626 58484071 25406988
+native	去阴影	OpenCV	value 58808543 58802824 25406988
+native	去阴影	OpenCV	value 58117568 58113484 25406988
+native	去阴影	OpenCV	value 58591150 58589350 25406988
+native	去阴影	OpenCV	value 58371276 58359920 25406988
+native	去阴影	Leptonica	cases 2/2
+native	去阴影	Leptonica	value 31735592 31660509 42044904
+native	去阴影	Leptonica	value 30066956 30062437 42044904
+native	去阴影	Leptonica	value 30063259 30063422 42044904
+native	去阴影	Leptonica	value 30252909 30249497 42044904
+native	去阴影	Leptonica	value 30559968 30560182 42044904
+native	模糊判定	scikit-image	cases 7/7
+native	模糊判定	scikit-image	value 18711601 18710252 14515637
+native	模糊判定	scikit-image	value 18339698 18335606 14515637
+native	模糊判定	scikit-image	value 18526887 18522255 14515637
+native	模糊判定	scikit-image	value 19106783 19105000 14515637
+native	模糊判定	scikit-image	value 18671247 18666017 14515637
+native	纠偏	leptonica-rs	cases 11/11
+native	纠偏	leptonica-rs	value 79402910 79397219 6342164
+native	纠偏	leptonica-rs	value 79369787 79362633 6342164
+native	纠偏	leptonica-rs	value 79573904 79553493 6342164
+native	纠偏	leptonica-rs	value 79676706 79671766 6342164
+native	纠偏	leptonica-rs	value 80234845 80215840 6342164
+native	透视矫正	imageproc	cases 2/2
+native	透视矫正	imageproc	value 61118032 61112481 6103602
+native	透视矫正	imageproc	value 59767835 59765466 6103602
+native	透视矫正	imageproc	value 59749170 59749357 6103602
+native	透视矫正	imageproc	value 59608354 59604889 6103602
+native	透视矫正	imageproc	value 59546945 59547170 6103602
+native	去噪	imageproc	cases 2/2
+native	去噪	imageproc	value 884910704 884833373 13056672
+native	去噪	imageproc	value 881919978 881760103 13056672
+native	去噪	imageproc	value 884104695 883944098 13056672
+native	去噪	imageproc	value 881145833 881029014 13056672
+native	去噪	imageproc	value 883258366 883110701 13056672
+native	去阴影	leptonica-rs	cases 2/2
+native	去阴影	leptonica-rs	value 163998699 163991957 53744681
+native	去阴影	leptonica-rs	value 163915930 163904497 53744681
+native	去阴影	leptonica-rs	value 164649527 164634699 53744681
+native	去阴影	leptonica-rs	value 163969252 163959800 53744681
+native	去阴影	leptonica-rs	value 164262189 164253447 53744681
+# other programs used 0.10 cores during the round
