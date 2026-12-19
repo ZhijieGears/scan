@@ -119,11 +119,351 @@ def export(tests, out_dir):
             f.write("\n")
 
 
+
+# The bench mode. The cases of each part are those bench/cases selects for the Go candidates, plus the large input
+# bench/geninputs writes (the same pixels).
+TESTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests")
+
+
+def want(c):
+    return c["pages"][0]
+
+
+def large(name):
+    import subprocess
+    import tempfile
+
+    d = tempfile.mkdtemp()
+    subprocess.run(["go", "run", "./geninputs", d], check=True, cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    out = np.array(Image.open(os.path.join(d, name + ".png")).convert("RGB"), np.uint8, order="C")
+    for f in os.listdir(d):
+        os.remove(os.path.join(d, f))
+    os.rmdir(d)
+    return out
+
+
+LARGE = {
+    "纠偏": ("deskew", "process", "deskew: Latin scan turned 6.5°", 5),
+    "透视矫正": ("crop", "process", "crop: perspective from the corners given", 6.25),
+    "去噪": ("denoise", "process", "denoise: salt-and-pepper noise on 4 % of the pixels", 6),
+    "增强": ("enhance", "process", "enhance: clahe", 6),
+    "二值化": ("binarize", "process", "binarize: sauvola under uneven light", 6),
+    "去阴影": ("shadow", "process", "shadow: the paper becomes white and the shadow goes", 6),
+    "页面边缘检测": ("page", "detectPage", "a page on a dark desk", 6.25),
+    "模糊判定": ("blur", "assessQuality", "a sharp scan is acceptable", 6),
+}
+
+SELECT = {
+    "纠偏": ("process", lambda c: c["note"].startswith("deskew: ")),
+    "透视矫正": ("process", lambda c: c["note"] == "crop: perspective from the corners given"),
+    "去噪": ("process", lambda c: c["note"].startswith("denoise: ")),
+    "增强": ("process", lambda c: c["note"].startswith("enhance: ")),
+    "二值化": ("process", lambda c: c["note"].startswith("binarize: ")),
+    "去阴影": ("process", lambda c: c["note"] == "shadow: the paper becomes white and the shadow goes"),
+    "页面边缘检测": ("detectPage", lambda c: "params" not in c),
+    "模糊判定": ("assessQuality", lambda c: "pages" in c and "scan" in c["note"]),
+}
+
+
+def part_cases(part):
+    op, sel = SELECT[part]
+    out = [dict(c, pixels=rgb(c), factor=1) for c in cases(TESTS, op) if sel(c)]
+    name, op, note, factor = LARGE[part]
+    c = next(c for c in cases(TESTS, op) if c["note"] == note)
+    out.append(dict(c, pixels=large(name), factor=factor, note="large: " + note))
+    return out
+
+
+def ref_of(c):
+    spec = want(c)["image"]
+    return np.array(Image.open(io.BytesIO(base64.b64decode(spec["ref"]))).convert("L"), np.float64)
+
+
+def luma(a):
+    a = a.astype(np.float64)
+    return a if a.ndim == 2 else 0.299 * a[:, :, 0] + 0.587 * a[:, :, 1] + 0.114 * a[:, :, 2]
+
+
+def at_size(a, h, w):
+    """a read at the nearest pixel at h by w, as scancheck.Metric does."""
+    ys = (np.arange(h) * a.shape[0]) // h
+    xs = (np.arange(w) * a.shape[1]) // w
+    return a[ys][:, xs]
+
+
+def metric(name, got, ref):
+    g = at_size(luma(got), *ref.shape)
+    if name == "exact":
+        return 1.0 if np.array_equal(np.round(g), np.round(ref)) else 0.0
+    if name == "psnr":
+        mse = float(((g - ref) ** 2).mean())
+        return 99.0 if mse == 0 else 10 * np.log10(255 * 255 / mse)
+    gi, ri = g < 128, ref < 128
+    tp, fp, fn = float((gi & ri).sum()), float((gi & ~ri).sum()), float((~gi & ri).sum())
+    if tp == 0:
+        return 0.0
+    p, r = tp / (tp + fp), tp / (tp + fn)
+    return 2 * p * r / (p + r)
+
+
+def image_ok(got, c, loose):
+    """bench/kit ImageOK: a large input is compared with the reference scaled up bilinearly."""
+    spec = want(c)["image"]
+    ref = ref_of(c)
+    m, lo = spec["metric"], float(spec["min"])
+    if c["factor"] != 1:
+        if m == "exact":
+            return abs(got.shape[1] - c["factor"] * ref.shape[1]) <= c["factor"] + 1
+        ref = np.array(Image.fromarray(ref.astype(np.uint8)).resize((got.shape[1], got.shape[0]), Image.BILINEAR), np.float64)
+        lo -= loose
+    return metric(m, got, ref) >= lo
+
+
+def near(v, spec, scale=1.0):
+    return abs(v - spec["near"] * scale) <= spec["within"] * scale + 1e-9
+
+
+def gray(c):
+    return np.ascontiguousarray(luma(c["pixels"]).round().astype(np.uint8))
+
+
+# Each part: prepare(case) outside the timing, then per candidate run(prepared) timed, and ok(result, case).
+def p_skew(c):
+    return gray(c)
+
+
+def ok_skew(angle, c):
+    spec = want(c)["deskew"]["angle"]
+    if not isinstance(spec, dict):
+        # A page without ink: no angle, or the one expected.
+        return angle != angle or angle == spec
+    d = (angle - spec["near"] + 45 + 3600) % 90 - 45
+    return abs(d) <= spec["within"] + 1e-9
+
+
+def r_deskew(g):
+    from deskew import determine_skew
+
+    # 1800 angles over 180° give the 0.1° steps the cases need; the default of 180 gives whole degrees.
+    a = determine_skew(g, num_angles=1800)
+    return float("nan") if a is None else -float(a)
+
+
+def r_jdeskew(g):
+    from jdeskew.estimator import get_angle
+
+    return float(get_angle(g, angle_max=45))
+
+
+def p_warp(c):
+    f = c["factor"]
+    q = np.array([[p["x"] * f, p["y"] * f] for p in c["params"]["crop"]["corners"]], np.float32)
+    spec = want(c)["image"]
+    w = round(spec["width"]["near"] * f)
+    h = round(spec["height"].get("near", spec["height"].get("min")) * f)
+    return c["pixels"], q, w, h
+
+
+def r_warp_cv(x):
+    m, q, w, h = x
+    dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float32)
+    H = cv2.getPerspectiveTransform(q, dst)
+    return cv2.warpPerspective(m, H, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
+
+
+def r_warp_sk(x):
+    from skimage import transform
+
+    m, q, w, h = x
+    t = transform.ProjectiveTransform()
+    t.estimate(np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64), q.astype(np.float64))
+    return (transform.warp(m, t, output_shape=(h, w), order=1, cval=1.0) * 255).round().astype(np.uint8)
+
+
+def r_median_cv(m):
+    return cv2.medianBlur(m, 3)
+
+
+def r_median_sk(m):
+    from skimage.morphology import footprint_rectangle
+
+    fp = footprint_rectangle((3, 3))
+    return np.dstack([filters.median(m[:, :, k], fp, mode="nearest") for k in range(3)])
+
+
+def p_enhance(c):
+    return c["pixels"], c["params"]["enhance"].get("method", "stretch")
+
+
+def r_enhance_cv(x):
+    m, method = x
+    g = cv2.cvtColor(m, cv2.COLOR_RGB2GRAY)
+    if method == "clahe":
+        return cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(g)
+    lo, hi = np.percentile(g, (1, 99), method="inverted_cdf")
+    lut = np.clip((np.arange(256) - lo) * 255.0 / (hi - lo), 0, 255).round().astype(np.uint8)
+    return cv2.LUT(g, lut)
+
+
+def r_enhance_sk(x):
+    m, method = x
+    g = luma(m) / 255
+    if method == "clahe":
+        return (exposure.equalize_adapthist(g, kernel_size=(g.shape[0] // 8, g.shape[1] // 8), clip_limit=0.01) * 255).round().astype(np.uint8)
+    lo, hi = np.percentile(g, (1, 99), method="inverted_cdf")
+    return (exposure.rescale_intensity(g, in_range=(lo, hi), out_range=(0, 1)) * 255).round().astype(np.uint8)
+
+
+def p_bin(c):
+    p = c["params"]["binarize"]
+    g = gray(c)
+    method = p.get("method", "sauvola")
+    win = p.get("window", max(15, round(min(g.shape) * 0.02)) | 1)
+    return g, method, win | 1, p.get("k", 0.5 if method == "wolf" else 0.2)
+
+
+def r_bin_doxa(x):
+    g, method, win, k = x
+    algo = {"otsu": doxapy.Binarization.Algorithms.OTSU, "sauvola": doxapy.Binarization.Algorithms.SAUVOLA, "wolf": doxapy.Binarization.Algorithms.WOLF}[method]
+    return doxa(algo, g, **({} if method == "otsu" else {"window": win, "k": k}))
+
+
+def r_bin_cv(x):
+    g, method, _, _ = x
+    if method != "otsu":
+        raise ValueError(f"OpenCV {cv2.__version__} has no {method}")
+    return cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)[1]
+
+
+def r_bin_sk(x):
+    g, method, win, k = x
+    if method == "otsu":
+        return binary(g <= filters.threshold_otsu(g))
+    if method == "sauvola":
+        return binary(g <= filters.threshold_sauvola(g, window_size=win, k=k, r=128))
+    raise ValueError(f"scikit-image {skimage.__version__} has no {method}")
+
+
+def r_shadow_cv(m):
+    win = max(15, round(0.04 * min(m.shape[:2])))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (win, win))
+    out = np.empty_like(m)
+    for k in range(3):
+        ch = m[:, :, k]
+        bg = cv2.blur(cv2.morphologyEx(ch, cv2.MORPH_CLOSE, kernel), (win, win))
+        out[:, :, k] = cv2.divide(ch, bg, scale=255)
+    return out
+
+
+def r_page_cv(m):
+    """The scanner of jscanify v1.4.0 and of the usual OpenCV recipe: Canny, the largest contour, its polygon of four."""
+    h, w = m.shape[:2]
+    f = max(1, -(-max(h, w) // 640))
+    small = cv2.resize(m, (w // f, h // f), interpolation=cv2.INTER_AREA)
+    g = cv2.GaussianBlur(cv2.cvtColor(small, cv2.COLOR_RGB2GRAY), (5, 5), 0)
+    edges = cv2.Canny(g, 75, 200)
+    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    for cnt in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
+        approx = cv2.approxPolyDP(cnt, 0.02 * cv2.arcLength(cnt, True), True)
+        if len(approx) == 4 and cv2.contourArea(approx) > 0.1 * small.shape[0] * small.shape[1]:
+            pts = approx.reshape(4, 2).astype(np.float64) * f
+            s, d = pts.sum(1), np.diff(pts, axis=1).ravel()
+            return True, [pts[s.argmin()], pts[d.argmin()], pts[s.argmax()], pts[d.argmax()]]
+    return False, []
+
+
+def ok_page(r, c):
+    found, corners = r
+    f = want(c)["found"]
+    if found != f["found"]:
+        return False
+    return all(near(p[0], w["x"], c["factor"]) and near(p[1], w["y"], c["factor"]) for p, w in zip(corners, f.get("corners", [])))
+
+
+def p_blur(c):
+    g = gray(c).astype(np.float64)
+    h, w = g.shape
+    f = max(1, -(-max(h, w) // 2000))
+    if f > 1:
+        g = g[: h - h % f, : w - w % f].reshape(h // f, f, w // f, f).mean(axis=(1, 3))
+    return g / 255
+
+
+def ok_blur(v, c):
+    if c["factor"] != 1:
+        return 0 <= v <= 1
+    spec = want(c)["scores"]["blur"]
+    return near(v, spec) if "near" in spec else spec["min"] - 1e-9 <= v <= spec["max"] + 1e-9
+
+
+def r_blur_sk(g):
+    return float(measure.blur_effect(g))
+
+
+def r_blur_lap(g):
+    """The variance of the Laplacian, the usual OpenCV blur measure; not on the blur effect's scale."""
+    return float(cv2.Laplacian(g, cv2.CV_64F).var())
+
+
+def image_check(loose):
+    return lambda got, c: image_ok(got, c, loose)
+
+
+PARTS = {
+    "纠偏": (p_skew, ok_skew, {"deskew": r_deskew, "jdeskew": r_jdeskew}),
+    "透视矫正": (p_warp, image_check(4), {"OpenCV": r_warp_cv, "scikit-image": r_warp_sk}),
+    "去噪": (lambda c: c["pixels"], image_check(0), {"OpenCV": r_median_cv, "scikit-image": r_median_sk}),
+    "增强": (p_enhance, image_check(4), {"OpenCV": r_enhance_cv, "scikit-image": r_enhance_sk}),
+    "二值化": (p_bin, image_check(0.05), {"doxa": r_bin_doxa, "OpenCV": r_bin_cv, "scikit-image": r_bin_sk}),
+    "去阴影": (lambda c: c["pixels"], image_check(4), {"OpenCV": r_shadow_cv}),
+    "页面边缘检测": (lambda c: c["pixels"], ok_page, {"OpenCV": r_page_cv}),
+    "模糊判定": (p_blur, ok_blur, {"scikit-image": r_blur_sk, "OpenCV": r_blur_lap}),
+}
+
+
+def bench(candidate, part):
+    prepare, ok, cands = PARTS[part]
+    run = cands[candidate]
+    cs = part_cases(part)
+    ins = [prepare(c) for c in cs]
+    passed = 0
+    for c, x in zip(cs, ins):
+        try:
+            passed += bool(ok(run(x), c))
+        except Exception as e:  # noqa: BLE001 # a candidate that cannot run a case fails it
+            print(f"{c['note']}: {e}", file=sys.stderr)
+    print(f"cases {passed}/{len(cs)}")
+    if os.environ.get("GEARBENCH_MEM") == "1":
+        tracemalloc.start()
+        before = tracemalloc.get_traced_memory()[0]
+        for x in ins:
+            run(x)
+        print(f"mem {tracemalloc.get_traced_memory()[0] - before}")
+        tracemalloc.stop()
+    # Allocations are traced in a pass of their own, as tracing slows every allocation down: the peak of the traced
+    # memory over a pass, per value (numpy reports its buffers to tracemalloc).
+    tracemalloc.start()
+    tracemalloc.reset_peak()
+    for x in ins:
+        run(x)
+    alloc = tracemalloc.get_traced_memory()[1] // len(ins)
+    tracemalloc.stop()
+    for _ in range(int(os.environ.get("GEARBENCH_COUNT", "5"))):
+        w0, c0 = time.perf_counter_ns(), time.process_time_ns()
+        for x in ins:
+            run(x)
+        w1, c1 = time.perf_counter_ns(), time.process_time_ns()
+        n = len(ins)
+        print(f"value {(w1 - w0) // n} {(c1 - c0) // n} {alloc}")
+
+
 def main():
     if sys.argv[1] == "export":
         export(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"), sys.argv[2])
         return
-    sys.exit("usage: scan_parts.py export <dir> | <candidate> <part>")
+    if len(sys.argv) != 3:
+        sys.exit("usage: scan_parts.py export <dir> | <candidate> <part>")
+    bench(sys.argv[1], sys.argv[2])
 
 
 if __name__ == "__main__":

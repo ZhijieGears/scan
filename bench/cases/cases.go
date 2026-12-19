@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/ZhijieGears/scan/bench/inputs"
 
 	"github.com/ZhijieGears/scan/internal/casejson"
 )
@@ -14,7 +18,50 @@ type Source struct {
 	Generate func() []map[string]any
 }
 
-var Sources = map[string]Source{}
+func prefix(p string) func(c map[string]any) bool {
+	return func(c map[string]any) bool { return strings.HasPrefix(fmt.Sprint(c["note"]), p) }
+}
+
+func notes(ns ...string) func(c map[string]any) bool {
+	return func(c map[string]any) bool { return slices.Contains(ns, fmt.Sprint(c["note"])) }
+}
+
+// large is the large input of bench/inputs by its name, read from the module root two directories above bench/'s
+// packages and programs.
+func large(name string) func() []map[string]any {
+	return func() []map[string]any {
+		l, err := inputs.Find(name)
+		if err != nil {
+			panic(err)
+		}
+		for _, root := range []string{"..", filepath.Join("..", "..")} {
+			if c, err := l.Case(root); err == nil {
+				return []map[string]any{c}
+			}
+		}
+		panic("no tests/cases above " + name)
+	}
+}
+
+// Sources are the cases of each part: those of tests/cases for the step, and one large input.
+var Sources = map[string]Source{
+	"纠偏":     {File: "process.json", Select: prefix("deskew: "), Generate: large("deskew")},
+	"透视矫正":   {File: "process.json", Select: notes("crop: perspective from the corners given"), Generate: large("crop")},
+	"去噪":     {File: "process.json", Select: prefix("denoise: "), Generate: large("denoise")},
+	"增强":     {File: "process.json", Select: prefix("enhance: "), Generate: large("enhance")},
+	"二值化":    {File: "process.json", Select: prefix("binarize: "), Generate: large("binarize")},
+	"去阴影":    {File: "process.json", Select: notes("shadow: the paper becomes white and the shadow goes"), Generate: large("shadow")},
+	"页面边缘检测": {File: "detectPage.json", Select: func(c map[string]any) bool { return Params(c) == nil }, Generate: large("page")},
+	"模糊判定": {File: "assessQuality.json", Select: func(c map[string]any) bool {
+		_, ok := c["pages"]
+		return ok && strings.Contains(fmt.Sprint(c["note"]), "scan")
+	}, Generate: large("blur")},
+}
+
+func Params(c map[string]any) map[string]any {
+	p, _ := c["params"].(map[string]any)
+	return p
+}
 
 func Of(part string) (Source, error) {
 	s, ok := Sources[part]

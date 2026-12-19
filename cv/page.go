@@ -371,7 +371,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 						}
 						q[k] = p
 					}
-					if !ok || !q.Convex() || q.Area() < 0.1*fw*fh {
+					if !ok || !q.Convex() || q.Area() < 0.05*fw*fh {
 						continue
 					}
 					var supported, visible, perimeter, outsideLen float64
@@ -396,7 +396,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 						supported += s * vis
 						visible += vis
 					}
-					if weak || real < 3 || visible == 0 {
+					if weak || real < 3 || visible == 0 || !reaches(e, q, sides) {
 						continue
 					}
 					conf := supported / visible
@@ -599,4 +599,28 @@ func clipLen(a, b Point, w, h float64) float64 {
 		return 0
 	}
 	return (t1 - t0) * math.Hypot(dx, dy)
+}
+
+// reaches is false when a side stands in for an edge cut off by the frame but a real side next to it has no edge
+// over the fifth of its length nearest the frame: the page stops before the frame there (README.md, 算法: 找页面).
+func reaches(e *edges, q Quad, sides [4]line) bool {
+	for k := range 4 {
+		if !sides[k].border {
+			continue
+		}
+		// Side k runs from corner k to corner k+1; the side before it ends at corner k, the one after starts at k+1.
+		if prev := (k + 3) % 4; !sides[prev].border {
+			a, b := q[prev], q[k]
+			if s, vis := e.support(Point{b.X + (a.X-b.X)*0.2, b.Y + (a.Y-b.Y)*0.2}, b); vis > 0 && s < 0.5 {
+				return false
+			}
+		}
+		if next := (k + 1) % 4; !sides[next].border {
+			a, b := q[next], q[(next+1)%4]
+			if s, vis := e.support(a, Point{a.X + (b.X-a.X)*0.2, a.Y + (b.Y-a.Y)*0.2}); vis > 0 && s < 0.5 {
+				return false
+			}
+		}
+	}
+	return true
 }

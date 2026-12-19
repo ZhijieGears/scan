@@ -4,8 +4,12 @@ github.com/ZhijieGears/gearkit/go v0.9.0 h1:QdmHmAyeigZ7VjLwgW64+ceQ+Hr/Cl0lf2ce
 github.com/ZhijieGears/gearkit/go v0.9.0/go.mod h1:CUm6UgzAfKNwjNrxeHwccpC1riWAaSINDNo9bZxQPfY=
 github.com/ZhijieGears/image v0.2.0 h1:8YalTlJbDMO9YgrDjx/qM+rGEsdiL3/FoSmrY2cDe4o=
 github.com/ZhijieGears/image v0.2.0/go.mod h1:3g1v3irLgw99Kk1PyC2h4eKUvaZSO2m0Y39iffNapbU=
+github.com/anthonynsimon/bild v0.17.1 h1:CVcoR+jxUx++UBXpVJHTjt7RmfEbsnhtlqPR5utSfiU=
+github.com/anthonynsimon/bild v0.17.1/go.mod h1:eUfWJXV5GGXA2Gobz4osvpJdkdEVZpXwDSJi/PAXnpA=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
+github.com/disintegration/gift v1.2.1 h1:Y005a1X4Z7Uc+0gLpSAsKhWi4qLtsdEcMIbbdvdZ6pc=
+github.com/disintegration/gift v1.2.1/go.mod h1:Jh2i7f7Q2BM7Ezno3PhfezbR1xpUg9dUg3/RlKGr4HI=
 github.com/dlclark/regexp2/v2 v2.13.3 h1:yaOp65mbYbiTPk4kYd3MLa35486bjjHC4PYxaojrRCY=
 github.com/dlclark/regexp2/v2 v2.13.3/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/fatih/color v1.19.0 h1:Zp3PiM21/9Ld6FzSKyL5c/BULoe/ONr9KlbYVOfG8+w=

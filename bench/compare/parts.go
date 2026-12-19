@@ -2,12 +2,20 @@ package compare
 
 import (
 	"fmt"
+	"image"
+	"math"
 	"slices"
 
 	"github.com/ZhijieGears/devkit/go/bench"
 
+	"github.com/ZhijieGears/scan/bench/adapt/bild"
+	"github.com/ZhijieGears/scan/bench/adapt/gift"
+	"github.com/ZhijieGears/scan/bench/adapt/own"
 	"github.com/ZhijieGears/scan/bench/cases"
+	"github.com/ZhijieGears/scan/bench/kit"
+	"github.com/ZhijieGears/scan/cv"
 	"github.com/ZhijieGears/scan/internal/casejson"
+	"github.com/ZhijieGears/scan/scancheck"
 )
 
 const Own = "自己写"
@@ -33,7 +41,94 @@ type Part struct {
 	Check      func(got any, k map[string]any) bool
 }
 
-var Parts []Part
+// Parts are the parts with candidates that run in Go; the others are in bench/native.yaml.
+var Parts = []Part{
+	{Name: "纠偏", Check: skewOK, Candidates: []Candidate{
+		{Name: Own, Footprint: "own-deskew", Prepare: own.PrepareImage, Run: own.Deskew},
+	}},
+	{Name: "透视矫正", Check: imageOK(4), Candidates: []Candidate{
+		{Name: Own, Footprint: "own-rectify", Prepare: own.PrepareWarp, Run: own.Rectify},
+	}},
+	{Name: "去噪", Check: imageOK(0), Candidates: []Candidate{
+		{Name: Own, Footprint: "own-median", Prepare: own.PrepareImage, Run: own.Median},
+		{Name: "gift", Footprint: "gift-median", Prepare: own.PrepareImage, Run: gift.Median},
+		{Name: "bild", Footprint: "bild-median", Prepare: own.PrepareImage, Run: bild.Median},
+	}},
+	{Name: "增强", Check: imageOK(4), Candidates: []Candidate{
+		{Name: Own, Footprint: "own-enhance", Prepare: own.PrepareEnhance, Run: own.Enhance},
+	}},
+	{Name: "二值化", Check: binOK, Candidates: []Candidate{
+		{Name: Own, Footprint: "own-binarize", Prepare: own.PrepareBin, Run: own.Binarize},
+	}},
+	{Name: "去阴影", Check: imageOK(4), Candidates: []Candidate{
+		{Name: Own, Footprint: "own-shadow", Prepare: own.PrepareImage, Run: own.Background},
+	}},
+	{Name: "页面边缘检测", Check: pageOK, Candidates: []Candidate{
+		{Name: Own, Footprint: "own-page", Prepare: own.PrepareImage, Run: own.FindPage},
+	}},
+	{Name: "模糊判定", Check: blurOK, Candidates: []Candidate{
+		{Name: Own, Footprint: "own-blur", Prepare: own.PrepareBlur, Run: own.Blur},
+	}},
+}
+
+// skewOK accepts the angle of the case's deskew report within its tolerance, the same modulo 90° when the candidate
+// does not say which way the lines run.
+func skewOK(got any, c map[string]any) bool {
+	s, ok := got.(kit.Skew)
+	want := kit.Sub(kit.Want(c), "deskew")
+	if !ok || want == nil {
+		return false
+	}
+	if s.Lines == "" {
+		spec, _ := want["angle"].(map[string]any)
+		n, _ := scancheck.Num(spec["near"])
+		d := math.Mod(s.Angle-n+45+3600, 90) - 45
+		w, _ := scancheck.Num(spec["within"])
+		return math.Abs(d) <= w+1e-9
+	}
+	return kit.Near(s.Angle, want["angle"], 1) && s.Lines == want["lines"]
+}
+
+func imageOK(loose float64) func(got any, c map[string]any) bool {
+	return func(got any, c map[string]any) bool {
+		m, ok := got.(image.Image)
+		return ok && kit.ImageOK(m, c, loose)
+	}
+}
+
+func binOK(got any, c map[string]any) bool {
+	g, ok := got.(*cv.Gray)
+	return ok && kit.ImageOK(cv.RGBAOf(g), c, 0.05)
+}
+
+// pageOK accepts the found flag of the case and its corners within the tolerance, both scaled for a large input.
+func pageOK(got any, c map[string]any) bool {
+	p, ok := got.(kit.Page)
+	found := kit.Sub(kit.Want(c), "found")
+	if !ok || found == nil || p.Found != (found["found"] == true) {
+		return false
+	}
+	pts, _ := found["corners"].([]any)
+	for i, w := range pts {
+		wm, _ := w.(map[string]any)
+		if !kit.Near(p.Corners[i].X, wm["x"], kit.Factor(c)) || !kit.Near(p.Corners[i].Y, wm["y"], kit.Factor(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// blurOK accepts the blur score of the case's scores; a large input only needs a score between 0 and 1.
+func blurOK(got any, c map[string]any) bool {
+	v, ok := got.(float64)
+	if !ok {
+		return false
+	}
+	if kit.Factor(c) != 1 {
+		return v >= 0 && v <= 1
+	}
+	return len(scancheck.Match("blur", v, kit.Sub(kit.Want(c), "scores")["blur"])) == 0
+}
 
 func Find(names []string) ([]Part, error) {
 	if len(names) == 0 {

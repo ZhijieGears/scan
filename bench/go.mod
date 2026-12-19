@@ -8,6 +8,9 @@ require (
 	github.com/ZhijieGears/devkit/go v0.17.0
 	github.com/ZhijieGears/gearkit/go v0.9.0
 	github.com/ZhijieGears/scan v0.0.0
+	github.com/anthonynsimon/bild v0.17.1
+	github.com/disintegration/gift v1.2.1
+	golang.org/x/image v0.48.0
 )
 
 require (
@@ -41,7 +44,6 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	golang.org/x/exp v0.0.0-20261109185158-a52e3aef5920 // indirect
-	golang.org/x/image v0.48.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

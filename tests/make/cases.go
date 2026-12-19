@@ -341,6 +341,7 @@ func detectCases() []any {
 	noise(s5.img, 3, 35)
 	find("the frame cuts off the top right corner", s5, nil, 8)
 
+	cs = append(cs, smartdoc()...)
 	sc := scanOf(textPage(420, 560, "latin", 11, 32, false), scanLook)
 	cs = append(cs, item("a flatbed scan: the page fills the image", jpegB64(sc, 90), nil, valid("jpeg", obj{
 		"page": 1, "valid": true, "problems": []any{}, "width": 420, "height": 560,
@@ -587,4 +588,46 @@ func decodedGray(b64 string) *image.Gray {
 		panic("not a gray JPEG")
 	}
 	return g
+}
+
+// smartdoc are the frames of tests/sources/smartdoc15 (extract.py there) with the corners of the dataset's ground
+// truth, an outside source: ICDAR 2015 SmartDoc challenge 1 (https://zenodo.org/records/1230218, CC BY 4.0).
+func smartdoc() []any {
+	dir := filepath.Join("tests", "sources", "smartdoc15")
+	b, err := os.ReadFile(filepath.Join(dir, "frames.json"))
+	if err != nil {
+		panic(err)
+	}
+	var f struct {
+		URL    string `json:"url"`
+		Frames []struct {
+			File    string       `json:"file"`
+			Corners [][2]float64 `json:"corners"`
+		} `json:"frames"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		panic(err)
+	}
+	var cs []any
+	for _, fr := range f.Frames {
+		raw, err := os.ReadFile(filepath.Join(dir, fr.File))
+		if err != nil {
+			panic(err)
+		}
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+		if err != nil {
+			panic(err)
+		}
+		var q [4]Point
+		for i, p := range fr.Corners {
+			q[i] = Point{p[0], p[1]}
+		}
+		c := item("SmartDoc 2015 sample: "+fr.File, base64.StdEncoding.EncodeToString(raw), nil, valid("jpeg", obj{
+			"page": 1, "valid": true, "problems": []any{}, "width": cfg.Width, "height": cfg.Height,
+			"found": obj{"found": true, "corners": corners(q, 4), "confidence": within(0.5, 1)},
+		}))
+		c["source"] = f.URL
+		cs = append(cs, c)
+	}
+	return cs
 }
