@@ -12,7 +12,7 @@ func randomRGBA(w, h int, seed uint64) *image.RGBA {
 	r := rand.New(rand.NewPCG(seed, 1))
 	m := image.NewRGBA(image.Rect(0, 0, w, h))
 	for i := range m.Pix {
-		m.Pix[i] = uint8(r.IntN(256)) //nolint:gosec // a level
+		m.Pix[i] = uint8(r.IntN(256))
 		if i%4 == 3 {
 			m.Pix[i] = 0xFF
 		}

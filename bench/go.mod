@@ -11,6 +11,7 @@ require (
 	github.com/anthonynsimon/bild v0.17.1
 	github.com/disintegration/gift v1.2.1
 	github.com/malcolmston/opencv v0.8.0
+	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.48.0
 )
 
@@ -36,7 +37,6 @@ require (
 	github.com/ogen-go/ogen v1.27.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/shopspring/decimal v1.6.0 // indirect
-	github.com/tetratelabs/wazero v1.12.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect

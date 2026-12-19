@@ -453,7 +453,7 @@ func Background(ctx context.Context, dst, m *image.RGBA, win int) (*image.RGBA, 
 			x0, x1, ax := cx0[x], cx1[x], cax[x]
 			for c := range 3 {
 				g := (gain[c*sw+x0]*(256-ax) + gain[c*sw+x1]*ax) >> 8
-				o[4*x+c] = uint8(min(255, (uint64(row[4*x+c])*g+1<<15)>>16)) //nolint:gosec // at most 255
+				o[4*x+c] = uint8(min(255, (uint64(row[4*x+c])*g+1<<15)>>16))
 			}
 			o[4*x+3] = 0xFF
 		}
