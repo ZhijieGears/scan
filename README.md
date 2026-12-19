@@ -34,6 +34,7 @@
 
 - **坐标与角度**：像素坐标，x 向右、y 向下，原点在左上像素的左上角（像素中心在 +0.5）；四边形的角按页面上的样子排：左上、右上、右下、左下；角度以度计，屏幕上逆时针为正。缩小 f 倍的分析图上的点 x 在原图是 x·f。
 - **纠偏**：投影轮廓（Postl 1986，Leptonica 的差分平方和），先 1° 一步扫 ±max_angle，再在最好的角度两侧 1° 内 0.05° 一步；横排与竖排各扫一遍，峰高的定行的方向。点按到两个最近的格分摊、轮廓再在 3 格上平滑，否则像素网格让 0° 与 45° 附近出现假的尖峰。行长有限时顶上是一段平台（n 像素长的行到 atan(2/n) 才动），取 1% 以内的平台的中点。置信度 1 − 平均/峰值；没有墨的页是 0。上下颠倒（180°）不读文字分不出来，留给 `rotate`。
+- **方向不在这里**：整页转了 90° 或 180° 要读懂文字才分得出（0° 与 180° 的行一样直），经典方法只认拉丁字母（Leptonica `pixOrientDetect` 数升部与降部），覆盖各种文字的都是学到的分类器（Tesseract OSD、PP-LCNet_x1_0_doc_ori、docTR），核心是推理运行时与文字模型，与 OCR 的 Gear 共用（launchpad `gears/README.md` 1.1 节“按共用核心划 Gear”）。scan 报出行是横是竖（`deskew.lines`，即 90° 的奇偶），并收 `rotate`，由调用方按 OCR 给的方向转。
 - **找页面**：缩小到 640 的彩色图，σ 1.5 的高斯，每个像素取梯度最大的通道（颜色不同而亮度相近的桌面也看得到），Canny（高低阈 5 与 2.5 级每像素），按梯度方向 ±3° 投 Hough 票，取 40 条峰值线；横向两条、纵向两条组成四边形，图的边框也作为候选（被画框切掉的那条边），要求凸、面积至少 5%、至少三条真实的边、每条真实的边支持至少 0.25，边框代替的边旁边的真实的边在靠近边框的五分之一上支持至少 0.5（页面真的伸到了画外）；置信度是可见周长上有同向边缘的比例（边框代替的边算可见、无支持），按 置信度 × 面积比^0.3 选最好的。角点在长边至多 2048 的图上沿每条边 63 个点找跨边的最大亮度阶跃，最小二乘拟合、去掉最远的五分之一再拟合。找不到就报原因，不给猜测。
 - **透视矫正**：四个角的单应（DLT），双线性采样；宽高比按 Zhang 与 He（2007）从透视恢复（针孔相机、主点在图中心），近似平行四边形时用对边的平均长度；高取左右两边较长的一条。
 - **二值化**：Otsu（1979）、Sauvola（2000，R = 128）、Wolf 与 Jolion（2004）；窗口的均值与方差用逐列的滑动和，内存只要一行，不建整页的积分图；窗口在页边只含页内的像素。默认 Sauvola、k 0.2、窗口取短边的 2%（至少 15）。
@@ -68,7 +69,7 @@
 - `bench/adapt/<候选>`：每个候选的 `Prepare`（解码、建选项，在计时之外）与 `Run`（计时）。
 - `bench/compare/parts.go`：每个部分的候选与 `Check`（像素与角度比不了逐字节，按用例的容差判）。
 - `bench/footprint/<程序>`：一行 `measure.Run`，量常驻内存；没通过适配的候选没有程序、不计时，只跑正确性测试。
-- 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）；Leptonica 1.87.0 由 `bench/native/leptonica/build.sh` 按钉住的 sha256 下载、静态编译，连同 C 计时程序 `scan_lept.c`，放在 `~/.cache/scan-bench-leptonica`，所以跑 bench 要 C 编译器。
+- 别的语言按原生方式量的候选列在 `bench/native.yaml`：`bench/native/scan_parts.py`（OpenCV、scikit-image、doxa、deskew 的 Python 包）；Leptonica 1.87.0 由 `bench/native/leptonica/build.sh` 按钉住的 sha256 下载、静态编译，连同 C 计时程序 `scan_lept.c`，放在 `~/.cache/scan-bench-leptonica`，所以跑 bench 要 C 编译器；Rust 的候选（imageproc、aktujo-scan、leptonica-rs）在 `bench/native/rust`（`Cargo.lock` 钉住，`cargo build --locked`），同一个程序也编得成 wasm32-wasip1；scanic 在 `bench/native/scanic`（Node.js，`package-lock.json` 钉住，`npm ci`；Node 里没有 canvas，用 @napi-rs/canvas 代替）。
 
 ## 版本
 

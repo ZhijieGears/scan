@@ -250,7 +250,9 @@ def r_deskew(g):
 def r_jdeskew(g):
     from jdeskew.estimator import get_angle
 
-    return float(get_angle(g, angle_max=45))
+    # Its angle turns the page back, so the skew is its negative; it resizes to the height it is given (1024, as
+    # jdeskew 0.4.2 documents for vertical_image_shape) before its Fourier transform.
+    return -float(get_angle(g, angle_max=45, vertical_image_shape=1024))
 
 
 def p_warp(c):
@@ -448,6 +450,85 @@ def leptonica(part):
     print("\n".join(x for x in out.splitlines() if x.startswith(("value ", "mem "))))
 
 
+RUST = {
+    ("imageproc", "透视矫正"): "warp-imageproc",
+    ("imageproc", "去噪"): "median-imageproc",
+    ("aktujo-scan", "页面边缘检测"): "page-aktujo",
+    ("aktujo-scan", "纠偏"): "skew-aktujo",
+    ("leptonica-rs", "纠偏"): "skew-leptonica-rs",
+    ("leptonica-rs", "去阴影"): "shadow-leptonica-rs",
+}
+
+
+def rust(candidate, part):
+    """The Rust candidates run in native/rust (Cargo.lock pins them): the inputs go to it as PNM files with their
+    parameters, the results come back as files and lines, and its own value and mem lines are passed on."""
+    import subprocess
+    import tempfile
+
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rust")
+    subprocess.run(["cargo", "build", "--release", "--locked", "--quiet"], cwd=here, check=True, stdout=sys.stderr)
+    mode = RUST[(candidate, part)]
+    cs = part_cases(part)
+    with tempfile.TemporaryDirectory() as d:
+        for n, c in enumerate(cs):
+            if mode == "warp-imageproc":
+                m, q, w, h = p_warp(c)
+                with open(os.path.join(d, f"{n}.args"), "w", encoding="utf-8") as f:
+                    f.write(" ".join(str(float(v)) for v in [*q.ravel(), w, h]))
+            elif mode == "skew-leptonica-rs":
+                m = gray(c)
+            else:
+                m = c["pixels"]
+            Image.fromarray(m).save(os.path.join(d, f"{n}.pnm"), "PPM")
+        out = subprocess.run([os.path.join(here, "target", "release", "scan-parts"), mode, d], check=True, capture_output=True, text=True, env=os.environ).stdout
+        passed = 0
+        for n, c in enumerate(cs):
+            lines = [x.split() for x in out.splitlines() if x.startswith(f"result {n} ")]
+            try:
+                if mode == "page-aktujo":
+                    r = lines[0][2:]
+                    res = (False, []) if r[0] == "none" else (True, [(float(r[k]), float(r[k + 1])) for k in range(1, 9, 2)])
+                    passed += bool(ok_page(res, c))
+                elif mode == "skew-leptonica-rs":
+                    r = lines[0]
+                    passed += bool(ok_skew(float(r[3]) if r[2] == "ok" else float("nan"), c))
+                elif mode == "skew-aktujo":
+                    # Its angle is positive when the lines fall to the right (aktujo-scan 0.4.1 skew.rs), the opposite
+                    # of the Gear's.
+                    passed += bool(ok_skew(-float(lines[0][2]), c))
+                else:
+                    passed += bool(image_ok(np.array(Image.open(os.path.join(d, f"{n}.out.ppm")).convert("RGB")), c, 0 if mode == "median-imageproc" else 4))
+            except (IndexError, OSError, ValueError) as e:
+                print(f"{c['note']}: {e}", file=sys.stderr)
+    print(f"cases {passed}/{len(cs)}")
+    print("\n".join(x for x in out.splitlines() if x.startswith(("value ", "mem "))))
+
+
+def scanic(detector):
+    """scanic 1.8.0 runs in Node.js (native/scanic, versions pinned by package-lock.json and installed by npm ci); the
+    photos go to it as PPM files, the corners come back as lines, its own value and mem lines are passed on."""
+    import subprocess
+    import tempfile
+
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scanic")
+    subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"], cwd=here, check=True, stdout=sys.stderr)
+    cs = part_cases("页面边缘检测")
+    with tempfile.TemporaryDirectory() as d:
+        for n, c in enumerate(cs):
+            Image.fromarray(c["pixels"]).save(os.path.join(d, f"{n}.ppm"), "PPM")
+        out = subprocess.run(["node", "--expose-gc", "scan_page.mjs", detector, d], cwd=here, check=True, capture_output=True, text=True, env=os.environ).stdout
+    passed = 0
+    for n, c in enumerate(cs):
+        r = next((x.split() for x in out.splitlines() if x.startswith(f"result {n} ")), None)
+        if r is None:
+            continue
+        res = (False, []) if r[2] == "none" else (True, [(float(r[k]), float(r[k + 1])) for k in range(3, 11, 2)])
+        passed += bool(ok_page(res, c))
+    print(f"cases {passed}/{len(cs)}")
+    print("\n".join(x for x in out.splitlines() if x.startswith(("value ", "mem "))))
+
+
 def bench(candidate, part):
     prepare, ok, cands = PARTS[part]
     run = cands[candidate]
@@ -490,6 +571,12 @@ def main():
         return
     if len(sys.argv) != 3:
         sys.exit("usage: scan_parts.py export <dir> | <candidate> <part>")
+    if sys.argv[1] in ("scanic", "scanic-ml") and sys.argv[2] == "页面边缘检测":
+        scanic("ml" if sys.argv[1] == "scanic-ml" else "classical")
+        return
+    if (sys.argv[1], sys.argv[2]) in RUST:
+        rust(sys.argv[1], sys.argv[2])
+        return
     if sys.argv[1] == "Leptonica":
         leptonica(sys.argv[2])
         return

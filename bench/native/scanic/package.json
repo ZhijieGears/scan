@@ -1,0 +1,11 @@
+{
+  "name": "scan-bench-scanic",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "scanic": "1.8.0",
+    "scanic-ml": "0.2.0",
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

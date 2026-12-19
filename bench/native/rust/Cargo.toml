@@ -1,0 +1,15 @@
+[package]
+name = "scan-parts"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+imageproc = { version = "=0.27.0", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["pnm"] }
+aktujo-scan = "=0.4.1"
+leptonica = { version = "=0.5.0", default-features = false, features = ["pnm", "png-format"] }
+
+[profile.release]
+debug = false

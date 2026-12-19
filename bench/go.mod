@@ -10,6 +10,7 @@ require (
 	github.com/ZhijieGears/scan v0.0.0
 	github.com/anthonynsimon/bild v0.17.1
 	github.com/disintegration/gift v1.2.1
+	github.com/malcolmston/opencv v0.8.0
 	golang.org/x/image v0.48.0
 )
 

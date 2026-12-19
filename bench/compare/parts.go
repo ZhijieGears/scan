@@ -10,6 +10,7 @@ import (
 
 	"github.com/ZhijieGears/scan/bench/adapt/bild"
 	"github.com/ZhijieGears/scan/bench/adapt/gift"
+	"github.com/ZhijieGears/scan/bench/adapt/malcolmston"
 	"github.com/ZhijieGears/scan/bench/adapt/own"
 	"github.com/ZhijieGears/scan/bench/cases"
 	"github.com/ZhijieGears/scan/bench/kit"
@@ -48,11 +49,13 @@ var Parts = []Part{
 	}},
 	{Name: "透视矫正", Check: imageOK(4), Candidates: []Candidate{
 		{Name: Own, Footprint: "own-rectify", Prepare: own.PrepareWarp, Run: own.Rectify},
+		{Name: "malcolmston/opencv", Footprint: "malcolmston-rectify", Prepare: own.PrepareWarp, Run: malcolmston.Rectify},
 	}},
 	{Name: "去噪", Check: imageOK(0), Candidates: []Candidate{
 		{Name: Own, Footprint: "own-median", Prepare: own.PrepareImage, Run: own.Median},
 		{Name: "gift", Footprint: "gift-median", Prepare: own.PrepareImage, Run: gift.Median},
 		{Name: "bild", Footprint: "bild-median", Prepare: own.PrepareImage, Run: bild.Median},
+		{Name: "malcolmston/opencv", Footprint: "malcolmston-median", Prepare: own.PrepareImage, Run: malcolmston.Median},
 	}},
 	{Name: "增强", Check: imageOK(4), Candidates: []Candidate{
 		{Name: Own, Footprint: "own-enhance", Prepare: own.PrepareEnhance, Run: own.Enhance},
