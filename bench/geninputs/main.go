@@ -1,5 +1,3 @@
-// Command geninputs writes the large inputs of bench/inputs as PNG files into a directory, for the candidates in
-// other languages (bench/native/scan_parts.py): go run ./geninputs <dir>
 package main
 
 import (
@@ -31,7 +29,7 @@ func main() {
 }
 
 func write(path string, m *image.RGBA) error {
-	f, err := os.Create(path) //nolint:gosec // the directory the caller gave
+	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}

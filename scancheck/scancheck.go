@@ -1,4 +1,4 @@
-// Package scancheck compares results with the expectations of tests/cases (README.md, 用例与参照).
+// Package scancheck compares results with the expectations of tests/cases (./README.md, 用例与参照).
 package scancheck
 
 import (
@@ -30,7 +30,7 @@ func Num(v any) (float64, bool) {
 	return 0, false
 }
 
-// Match lists how got differs from want (README.md, 用例与参照).
+// Match lists how got differs from want (./README.md, 用例与参照).
 func Match(path string, got, want any) []string {
 	switch w := want.(type) {
 	case map[string]any:
@@ -121,7 +121,7 @@ func number(path string, got any, ok func(float64) bool, want map[string]any) []
 	return nil
 }
 
-// Decode reads an image file as the Gear does (README.md, 像素从哪来).
+// Decode reads an image file as the Gear does (./README.md, 像素从哪来).
 func Decode(b []byte) (*image.RGBA, error) {
 	s, p := imgops.Open(context.Background(), b, imgops.Env{Limits: imgops.DefaultLimits()})
 	if p != nil {

@@ -19,8 +19,8 @@ import (
 )
 
 // Every binarisation of the cases agrees with each reference's output on the same input and settings: the F-measure
-// of the Gear's ink against the reference's ink is at least 0.995 (tests/sources: doxa, OpenCV, scikit-image; the
-// windows differ only at the page's edges, where the Gear keeps the pixels inside it, README.md 算法: 二值化).
+// of the Gear's ink against the reference's ink is at least 0.995 (tests/sources/doxa.json, tests/sources/opencv.json, tests/sources/scikit-image.json; the
+// windows differ only at the page's edges, where the Gear keeps the pixels inside it, ./README.md 算法: 二值化).
 func TestBinarisationAgreesWithTheReferences(t *testing.T) {
 	byNote := map[string]map[string]any{}
 	for _, op := range []string{"process", "assessQuality"} {

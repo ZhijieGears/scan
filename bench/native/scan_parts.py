@@ -25,7 +25,7 @@ import skimage
 from PIL import Image
 from skimage import exposure, filters, measure
 
-# One thread for OpenCV, as the Gear runs each page on one goroutine (README.md, 上限、内存与时间).
+# One thread for OpenCV, as the Gear runs each page on one goroutine (./README.md, 上限、内存与时间).
 cv2.setNumThreads(1)
 
 VERSIONS = {
@@ -120,8 +120,8 @@ def export(tests, out_dir):
 
 
 
-# The bench mode. The cases of each part are those bench/cases selects for the Go candidates, plus the large input
-# bench/geninputs writes (the same pixels).
+# The bench mode (bench/native.yaml). The cases of each part are those bench/cases selects for the Go candidates,
+# plus the large input bench/geninputs writes (the same pixels).
 TESTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests")
 
 
@@ -227,7 +227,6 @@ def gray(c):
     return np.ascontiguousarray(luma(c["pixels"]).round().astype(np.uint8))
 
 
-# Each part: prepare(case) outside the timing, then per candidate run(prepared) timed, and ok(result, case).
 def p_skew(c):
     return gray(c)
 
@@ -235,7 +234,6 @@ def p_skew(c):
 def ok_skew(angle, c):
     spec = want(c)["deskew"]["angle"]
     if not isinstance(spec, dict):
-        # A page without ink: no angle, or the one expected.
         return angle != angle or angle == spec
     d = (angle - spec["near"] + 45 + 3600) % 90 - 45
     return abs(d) <= spec["within"] + 1e-9
@@ -244,7 +242,7 @@ def ok_skew(angle, c):
 def r_deskew(g):
     from deskew import determine_skew
 
-    # Steps of 0.1° (min_deviation), as the cases need; the default of 1.0 gives whole degrees.
+    # Steps of 0.1° (min_deviation of deskew 1.6.1), as the cases need; its default of 1.0 gives whole degrees.
     a = determine_skew(g, min_deviation=0.1)
     return float("nan") if a is None else -float(a)
 
@@ -440,7 +438,7 @@ def bench(candidate, part):
         print(f"mem {tracemalloc.get_traced_memory()[0] - before}")
         tracemalloc.stop()
     # Allocations are traced in a pass of their own, as tracing slows every allocation down: the peak of the traced
-    # memory over a pass, per value (numpy reports its buffers to tracemalloc).
+    # memory over a pass, per value (numpy 2.5.5 reports its buffers to tracemalloc).
     tracemalloc.start()
     tracemalloc.reset_peak()
     for x in ins:

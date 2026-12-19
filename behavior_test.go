@@ -67,8 +67,6 @@ func TestExtensibleEnumsMatchTheContract(t *testing.T) {
 	}
 }
 
-// page is a white page of w by h pixels with a black rule every 40 rows, as a PNG in base64: large in pixels and
-// small as a file.
 func page(t *testing.T, w, h int) string {
 	t.Helper()
 	m := image.NewGray(image.Rect(0, 0, w, h))
@@ -125,14 +123,13 @@ func TestDeadlineEndsTheRequest(t *testing.T) {
 	if resp.StatusCode != http.StatusGatewayTimeout || p["code"] != gearkit.CodeTimeout || p["retryable"] != true {
 		t.Errorf("%d %s", resp.StatusCode, out)
 	}
-	// Decoding the 12-megapixel page is not interrupted; the steps stop within a few rows of the deadline.
 	if took > 3*time.Second {
 		t.Errorf("answered after %v", took)
 	}
 }
 
 // An image over the configured limits is a problem of that image, found before decoding, and limits outside their
-// bounds keep the Gear from starting (gear.yaml config limits).
+// bounds keep the Gear from starting (contract/openapi.yaml, info).
 func TestConfigLimitsAreEnforced(t *testing.T) {
 	for _, raw := range []string{`{"limits": {"pixels": 0}}`, `{"limits": {"side": "x"}}`, `{"limits": {"nope": 1}}`} {
 		if _, _, err := New("", gearkit.Config{Raw: json.RawMessage(raw)}); err == nil {

@@ -50,7 +50,7 @@ func FindSkew(ctx context.Context, g *Gray, maxAngle float64) (Skew, error) {
 		cx, cy := float32(g.W)/2, float32(g.H)/2
 		clear(bins)
 		for i := range xs {
-			// Shared bins and a smoothed profile (README.md, 算法: 纠偏).
+			// Shared bins and a smoothed profile (./README.md, 算法: 纠偏).
 			v := a*(xs[i]-cx) + b*(ys[i]-cy) + off
 			j := int(v)
 			f := float64(v - float32(j))

@@ -135,7 +135,7 @@ func perspectiveRatio(q Quad, u0, v0 float64) (float64, bool) {
 	return r, true
 }
 
-// sampler reads bilinearly at continuous coordinates (README.md, 算法: 坐标与角度).
+// sampler reads bilinearly at continuous coordinates (./README.md, 算法: 坐标与角度).
 type sampler struct {
 	m    *image.RGBA
 	w, h int

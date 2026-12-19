@@ -1,4 +1,4 @@
-// Package cv is the classical computer vision of the scan Gear (README.md, 算法).
+// Package cv is the classical computer vision of the scan Gear (./README.md, 算法).
 package cv
 
 import (
@@ -18,7 +18,7 @@ func NewGray(w, h int) *Gray { return &Gray{Pix: make([]uint8, w*h), W: w, H: h}
 
 func (g *Gray) At(x, y int) uint8 { return g.Pix[y*g.W+x] }
 
-// checkEvery is the rows between two looks at the deadline (README.md, 上限、内存与时间).
+// checkEvery is the rows between two looks at the deadline (./README.md, 上限、内存与时间).
 const checkEvery = 64
 
 func check(ctx context.Context, y int) error {

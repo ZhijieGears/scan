@@ -71,8 +71,6 @@ var Parts = []Part{
 	}},
 }
 
-// skewOK accepts the angle of the case's deskew report within its tolerance, the same modulo 90° when the candidate
-// does not say which way the lines run.
 func skewOK(got any, c map[string]any) bool {
 	s, ok := got.(kit.Skew)
 	want := kit.Sub(kit.Want(c), "deskew")
@@ -101,7 +99,6 @@ func binOK(got any, c map[string]any) bool {
 	return ok && kit.ImageOK(cv.RGBAOf(g), c, 0.05)
 }
 
-// pageOK accepts the found flag of the case and its corners within the tolerance, both scaled for a large input.
 func pageOK(got any, c map[string]any) bool {
 	p, ok := got.(kit.Page)
 	found := kit.Sub(kit.Want(c), "found")
@@ -118,7 +115,6 @@ func pageOK(got any, c map[string]any) bool {
 	return true
 }
 
-// blurOK accepts the blur score of the case's scores; a large input only needs a score between 0 and 1.
 func blurOK(got any, c map[string]any) bool {
 	v, ok := got.(float64)
 	if !ok {

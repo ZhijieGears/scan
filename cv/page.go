@@ -44,7 +44,7 @@ func intersect(a, b line) (Point, bool) {
 type edges struct {
 	w, h   int
 	on     []bool
-	angle  []float32 // direction of the gradient, radians in [0, π)
+	angle  []float32
 	gx, gy []float32
 }
 
@@ -196,7 +196,7 @@ func (e *edges) hough(minVotes int) []line {
 		a := float64(t) * math.Pi / thetaBins
 		cosT[t], sinT[t] = math.Cos(a), math.Sin(a)
 	}
-	const spread = 6 // bins of 0.5°
+	const spread = 6
 	for i, on := range e.on {
 		if !on {
 			continue
@@ -254,7 +254,7 @@ func (e *edges) hough(minVotes int) []line {
 	return out
 }
 
-// support is the share of a side with edges along it (README.md, 算法: 找页面).
+// support is the share of a side with edges along it (./README.md, 算法: 找页面).
 func (e *edges) support(a, b Point) (float64, float64) {
 	nx, ny := -(b.Y - a.Y), b.X-a.X
 	n := math.Hypot(nx, ny)
@@ -301,7 +301,7 @@ func (e *edges) support(a, b Point) (float64, float64) {
 	return float64(hits) / float64(inside), length
 }
 
-// FindPage finds the page of a photo (README.md, 算法: 找页面).
+// FindPage finds the page of a photo (./README.md, 算法: 找页面).
 func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, error) {
 	W, H := m.Rect.Dx(), m.Rect.Dy()
 	f := Factor(W, H, pageSide)
@@ -381,7 +381,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 						a, c := q[k], q[(k+1)%4]
 						perimeter += dist(a, c)
 						if sides[k].border {
-							// Visible and unsupported (README.md, 算法: 找页面).
+							// Visible and unsupported (./README.md, 算法: 找页面).
 							vis := clipLen(a, c, fw, fh)
 							visible += vis
 							outsideLen += dist(a, c)
@@ -426,7 +426,7 @@ func FindPage(ctx context.Context, m *image.RGBA, minConfidence float64) (Page, 
 	return Page{Found: true, Corners: q, Confidence: best.conf, Outside: best.outside}, nil
 }
 
-// refine moves the sides onto the step of the luma across them (README.md, 算法: 找页面).
+// refine moves the sides onto the step of the luma across them (./README.md, 算法: 找页面).
 func refine(ctx context.Context, m *image.RGBA, q Quad, coarse int) (Quad, error) {
 	W, H := m.Rect.Dx(), m.Rect.Dy()
 	f := Factor(W, H, 2048)
@@ -602,13 +602,12 @@ func clipLen(a, b Point, w, h float64) float64 {
 }
 
 // reaches is false when a side stands in for an edge cut off by the frame but a real side next to it has no edge
-// over the fifth of its length nearest the frame: the page stops before the frame there (README.md, 算法: 找页面).
+// over the fifth of its length nearest the frame: the page stops before the frame there (./README.md, 算法: 找页面).
 func reaches(e *edges, q Quad, sides [4]line) bool {
 	for k := range 4 {
 		if !sides[k].border {
 			continue
 		}
-		// Side k runs from corner k to corner k+1; the side before it ends at corner k, the one after starts at k+1.
 		if prev := (k + 3) % 4; !sides[prev].border {
 			a, b := q[prev], q[k]
 			if s, vis := e.support(Point{b.X + (a.X-b.X)*0.2, b.Y + (a.Y-b.Y)*0.2}, b); vis > 0 && s < 0.5 {

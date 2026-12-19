@@ -15,7 +15,7 @@ import (
 	"github.com/ZhijieGears/scan/ops"
 )
 
-// The live memory of a page while it is processed (README.md, 上限、内存与时间): the peak of the heap's objects above
+// The live memory of a page while it is processed (./README.md, 上限、内存与时间): the peak of the heap's objects above
 // where it stood, sampled every millisecond with the collector at GOGC 5 so that dead objects do not count, for a
 // 24-megapixel page through every step. The race detector's own allocations would count too, so this runs without
 // it.

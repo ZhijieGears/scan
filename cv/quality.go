@@ -80,7 +80,7 @@ func sobel(p []float64, w, h, x, y, axis int) float64 {
 
 // LaplacianVariance is the variance of the 4-neighbour Laplacian over the inner pixels (Pech-Pacheco, Cristóbal,
 // Chamorro-Martínez and Fernández-Valdivia, "Diatom autofocusing in brightfield microscopy: a comparative
-// study", ICPR 2000).
+// study", ICPR (2000)).
 func LaplacianVariance(g *Gray) float64 {
 	w, h := g.W, g.H
 	var s, sq, n float64

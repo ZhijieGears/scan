@@ -26,8 +26,6 @@ func notes(ns ...string) func(c map[string]any) bool {
 	return func(c map[string]any) bool { return slices.Contains(ns, fmt.Sprint(c["note"])) }
 }
 
-// large is the large input of bench/inputs by its name, read from the module root two directories above bench/'s
-// packages and programs.
 func large(name string) func() []map[string]any {
 	return func() []map[string]any {
 		l, err := inputs.Find(name)
@@ -43,7 +41,6 @@ func large(name string) func() []map[string]any {
 	}
 }
 
-// Sources are the cases of each part: those of tests/cases for the step, and one large input.
 var Sources = map[string]Source{
 	"纠偏":     {File: "process.json", Select: prefix("deskew: "), Generate: large("deskew")},
 	"透视矫正":   {File: "process.json", Select: notes("crop: perspective from the corners given"), Generate: large("crop")},

@@ -2,9 +2,7 @@
 # challenge 1 (https://zenodo.org/records/1230218, sampleDataset.tar.gz, sha256
 # 90d1a64f476ffe290ebbddf4337e108d471b9c25420551223f447db972844a9a, CC BY 4.0): the first, middle and last frame of
 # each of its three videos, scaled to half size (INTER_AREA) and written as JPEG quality 90, with the page's corners of
-# the ground truth halved. Run with the packages of bench/native.yaml:
-#
-#   python -I extract.py <sampleDataset dir> <out dir>
+# the ground truth halved. Run with the packages of bench/native.yaml: python -I extract.py <sampleDataset dir> <out dir>
 import json
 import os
 import sys

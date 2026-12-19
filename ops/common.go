@@ -29,7 +29,7 @@ type RequestError = imgops.RequestError
 
 type pageFunc func(i int, m *image.RGBA) error
 
-// source reads one input and calls each for its pages (README.md, 像素从哪来).
+// source reads one input and calls each for its pages (./README.md, 像素从哪来).
 func source(ctx context.Context, b64 string, l imgops.Limits, pages []int, rotate int, each pageFunc, missing func(i int, p gen.ValueProblem)) (gen.OptInputFormat, []gen.ValueProblem, error) {
 	s, p := imgops.Load(ctx, b64, imgops.Env{Limits: l})
 	if err := ctx.Err(); err != nil {

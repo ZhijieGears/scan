@@ -1,4 +1,3 @@
-// Package own runs the Gear's own implementation (package cv) on the bench's cases, as ops does.
 package own
 
 import (
@@ -89,7 +88,6 @@ func FindPage(in any) any {
 	return kit.Page{Found: p.Found, Corners: p.Corners}
 }
 
-// PrepareBlur is the gray page at the scale the blur is measured at (ops: at most 2000 pixels on the longer side).
 func PrepareBlur(c map[string]any) any {
 	m := kit.Image(c)
 	return must(cv.Shrink(bg, kit.Gray(m), cv.Factor(m.Rect.Dx(), m.Rect.Dy(), 2000)))

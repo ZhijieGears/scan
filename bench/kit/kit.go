@@ -1,5 +1,3 @@
-// Package kit reads the bench's cases: the image of a case, its parameters and its expected page, and checks a
-// candidate's result against them (README.md, 候选与选择).
 package kit
 
 import (
@@ -17,7 +15,6 @@ import (
 	"github.com/ZhijieGears/scan/scancheck"
 )
 
-// Image is the case's image: the scaled-up pixels of a large input, or its value decoded as the Gear decodes.
 func Image(c map[string]any) *image.RGBA {
 	if m, ok := c["pixels"].(*image.RGBA); ok {
 		return m
@@ -51,7 +48,6 @@ func Sub(m map[string]any, k string) map[string]any {
 	return v
 }
 
-// Want is the expected first page of the case.
 func Want(c map[string]any) map[string]any {
 	pages, _ := c["pages"].([]any)
 	if len(pages) == 0 {
@@ -61,7 +57,6 @@ func Want(c map[string]any) map[string]any {
 	return p
 }
 
-// Factor is how much a large input was scaled up, 1 for a case as it is.
 func Factor(c map[string]any) float64 {
 	if f, ok := c["factor"].(float64); ok {
 		return f
@@ -83,9 +78,6 @@ func Near(got float64, spec any, scale float64) bool {
 	return math.Abs(got-n*scale) <= d*scale+1e-9
 }
 
-// ImageOK compares a result image with the reference of the case's image check, by its metric; a large input is
-// compared at the reference's size with the threshold lowered by loose (in the metric's unit), and exact becomes a
-// check of the size.
 func ImageOK(got image.Image, c map[string]any, loose float64) bool {
 	spec := Sub(Want(c), "image")
 	ref, ok := spec["ref"].(string)
@@ -104,7 +96,6 @@ func ImageOK(got image.Image, c map[string]any, loose float64) bool {
 		if metric == "exact" {
 			return math.Abs(float64(b.Dx())-Factor(c)*float64(r.Bounds().Dx())) <= Factor(c)+1
 		}
-		// The reference scaled up as the input was, so that the steps that work pixel by pixel give it again.
 		big := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 		draw.BiLinear.Scale(big, big.Rect, r, r.Bounds(), draw.Src, nil)
 		r = big
@@ -114,30 +105,24 @@ func ImageOK(got image.Image, c map[string]any, loose float64) bool {
 	return err == nil && v >= min
 }
 
-// RGBAOfGray is the RGBA image of an 8-bit gray plane.
 func RGBAOfGray(g *cv.Gray) *image.RGBA { return cv.RGBAOf(g) }
 
-// Skew is a measured skew: the angle in degrees, counter-clockwise, and which way the lines run ("" when the
-// candidate does not say).
 type Skew struct {
 	Angle float64
 	Lines string
 }
 
-// Page is a found page: its corners in the image's pixels.
 type Page struct {
 	Found   bool
 	Corners cv.Quad
 }
 
-// Warp is a perspective correction to do: the image, the corners and the rectangle's size the case expects.
 type Warp struct {
 	M    *image.RGBA
 	Q    cv.Quad
 	W, H int
 }
 
-// WarpOf reads the corners of the case's crop step and the size of its expected image, scaled for a large input.
 func WarpOf(c map[string]any) Warp {
 	f := Factor(c)
 	crop := Sub(Params(c), "crop")
@@ -160,8 +145,6 @@ func size(spec any) float64 {
 	return v
 }
 
-// Bin is a binarisation to do: the gray page, the method and its window and k as the case gives them or the
-// Gear's defaults.
 type Bin struct {
 	G      *cv.Gray
 	Method string

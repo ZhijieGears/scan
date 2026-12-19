@@ -108,7 +108,7 @@ func mapLuma(ctx context.Context, dst, m *image.RGBA, lut func(x, y int, v uint8
 }
 
 // Stretch, CLAHE and Background write into dst, which may be m itself (a page is processed in place to keep its
-// memory at README.md's 上限、内存与时间), or a new image when dst is nil.
+// memory at ./README.md's 上限、内存与时间), or a new image when dst is nil.
 func Stretch(ctx context.Context, dst, m *image.RGBA, low, high float64) (*image.RGBA, error) {
 	hist, err := lumaHistogram(ctx, m)
 	if err != nil {

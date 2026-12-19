@@ -1,5 +1,3 @@
-// Package inputs builds the large inputs of the bench: case images scaled up bilinearly to the sizes of real pages
-// and photos, with the expectations that survive the scaling (README.md, 候选与选择).
 package inputs
 
 import (
@@ -20,8 +18,6 @@ type Large struct {
 	Factor           float64
 }
 
-// All lists the large inputs: an A4 page at about 300 dpi for the page steps, a 12-megapixel photo for the photo
-// steps.
 func All() []Large {
 	return []Large{
 		{"deskew", "process.json", "deskew: Latin scan turned 6.5°", 5},
@@ -44,7 +40,6 @@ func Find(name string) (Large, error) {
 	return Large{}, fmt.Errorf("no large input %q", name)
 }
 
-// Case is the case of l with its image scaled up under "pixels" and "factor"; "value" is dropped.
 func (l Large) Case(root string) (map[string]any, error) {
 	b, err := os.ReadFile(filepath.Join(root, "tests", "cases", l.File))
 	if err != nil {
